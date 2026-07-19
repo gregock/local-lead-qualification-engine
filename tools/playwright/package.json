@@ -1,14 +1,17 @@
 {
-  "name": "playwright",
+  "name": "local-lead-qualification-dashboard-audit",
   "version": "1.0.0",
-  "main": "index.js",
+  "private": true,
+  "main": "audit_dashboard.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "audit": "node audit_dashboard.js",
+    "audit:deep": "node audit_dashboard_deep.js",
+    "capture": "node capture_dashboard.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "description": "",
+  "description": "Local Playwright helpers for inspecting the Streamlit review dashboard.",
   "dependencies": {
     "playwright": "^1.59.1"
   }

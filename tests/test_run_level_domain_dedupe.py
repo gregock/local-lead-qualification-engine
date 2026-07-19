@@ -37,7 +37,7 @@ def _extracted_lead(domain: str, *, source_query: str) -> dict[str, object]:
         "is_operator": 1,
         "operator_subtype": "hotel",
         "lead_score": 16,
-        "contact_email": "ops@example.dk",
+        "contact_email": "ops@example.com",
     }
 
 
@@ -62,7 +62,7 @@ def test_run_level_domain_dedupe_processes_same_domain_once(monkeypatch: pytest.
                     {
                         "source": "unit_test",
                         "title": "Example",
-                        "url": "https://www.example.dk/a",
+                        "url": "https://www.operator.example.com/a",
                         "snippet": "operator page",
                     }
                 ],
@@ -73,7 +73,7 @@ def test_run_level_domain_dedupe_processes_same_domain_once(monkeypatch: pytest.
                 {
                     "source": "unit_test",
                     "title": "Example duplicate",
-                    "url": "https://example.dk/b",
+                    "url": "https://operator.example.com/b",
                     "snippet": "same operator domain",
                 }
             ],
@@ -84,7 +84,7 @@ def test_run_level_domain_dedupe_processes_same_domain_once(monkeypatch: pytest.
 
     def _extract_stub(result, category, city):
         extract_calls.append(str(result.get("url") or ""))
-        return _extracted_lead("example.dk", source_query=str(result.get("query") or ""))
+        return _extracted_lead("operator.example.com", source_query=str(result.get("query") or ""))
 
     monkeypatch.setattr("app.agents.lead_hunter.extract_lead", _extract_stub)
 
@@ -183,7 +183,7 @@ def test_suppression_runs_before_run_level_domain_dedupe(monkeypatch: pytest.Mon
                 {
                     "source": "unit_test",
                     "title": "Suppressed",
-                    "url": "https://venuu.com/copenhagen",
+                    "url": "https://venue-marketplace.example.com/copenhagen",
                     "snippet": "marketplace",
                 }
             ],

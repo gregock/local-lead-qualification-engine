@@ -90,29 +90,29 @@ def test_get_exhausted_outreach_domains_includes_all_truth_signals() -> None:
     _insert_lead(
         connection,
         company_name="Contacted Stage",
-        website="https://kereby.dk/a",
-        domain="kereby.dk",
+        website="https://estate-admin.example.com/a",
+        domain="estate-admin.example.com",
         contact_stage="contacted",
     )
     _insert_lead(
         connection,
         company_name="Contacted At",
-        website="https://officeclub.dk/a",
-        domain="officeclub.dk",
+        website="https://office-hub.example.com/a",
+        domain="office-hub.example.com",
         contacted_at="2026-04-21T08:00:00+00:00",
     )
     _insert_lead(
         connection,
         company_name="Last Outreach At",
-        website="https://v74.dk/a",
-        domain="v74.dk",
+        website="https://workspace74.example.com/a",
+        domain="workspace74.example.com",
         last_outreach_at="2026-04-22T09:00:00+00:00",
     )
     lead_with_event = _insert_lead(
         connection,
         company_name="Outreach Event",
-        website="https://example.dk/a",
-        domain="example.dk",
+        website="https://outreach-event.example.com/a",
+        domain="outreach-event.example.com",
     )
     create_outreach_event(
         lead_id=lead_with_event,
@@ -124,13 +124,18 @@ def test_get_exhausted_outreach_domains_includes_all_truth_signals() -> None:
     _insert_lead(
         connection,
         company_name="Empty Domain",
-        website="https://empty.dk/a",
+        website="https://empty-domain.example.com/a",
         domain="",
         contact_stage="contacted",
     )
 
     exhausted = get_exhausted_outreach_domains(connection=connection)
-    assert {"kereby.dk", "officeclub.dk", "v74.dk", "example.dk"}.issubset(exhausted)
+    assert {
+        "estate-admin.example.com",
+        "office-hub.example.com",
+        "workspace74.example.com",
+        "outreach-event.example.com",
+    }.issubset(exhausted)
     assert "" not in exhausted
     connection.close()
 
@@ -140,8 +145,8 @@ def test_draft_only_keeps_domain_actionable() -> None:
     lead_id = _insert_lead(
         connection,
         company_name="Draft Only",
-        website="https://draft-only.dk",
-        domain="draft-only.dk",
+        website="https://draft-only.example.com",
+        domain="draft-only.example.com",
     )
     create_outreach_event(
         lead_id=lead_id,
@@ -152,11 +157,11 @@ def test_draft_only_keeps_domain_actionable() -> None:
     )
 
     exhausted = get_exhausted_outreach_domains(connection=connection)
-    assert "draft-only.dk" not in exhausted
+    assert "draft-only.example.com" not in exhausted
 
     frame = pd.DataFrame(
         [
-            {"id": lead_id, "domain": "draft-only.dk", "contact_stage": "new"},
+            {"id": lead_id, "domain": "draft-only.example.com", "contact_stage": "new"},
         ]
     )
     filtered = apply_domain_outreach_exclusion(frame, exhausted)
@@ -304,12 +309,12 @@ def test_contact_only_behaves_as_before() -> None:
 def test_main_queue_excludes_contacted_sibling_domain() -> None:
     frame = pd.DataFrame(
         [
-            {"id": 198, "domain": "kereby.dk", "contact_stage": "contacted"},
-            {"id": 255, "domain": "kereby.dk", "contact_stage": "new"},
-            {"id": 300, "domain": "ny-c.dk", "contact_stage": "new"},
+            {"id": 198, "domain": "estate-admin.example.com", "contact_stage": "contacted"},
+            {"id": 255, "domain": "estate-admin.example.com", "contact_stage": "new"},
+            {"id": 300, "domain": "new-candidate.example.com", "contact_stage": "new"},
         ]
     )
-    filtered = apply_domain_outreach_exclusion(frame, {"kereby.dk"})
+    filtered = apply_domain_outreach_exclusion(frame, {"estate-admin.example.com"})
     assert 255 not in filtered["id"].tolist()
     assert 300 in filtered["id"].tolist()
 
@@ -372,12 +377,12 @@ def test_draft_www_domain_does_not_exhaust_root_domain() -> None:
 def test_main_queue_excludes_domain_from_outreach_event_truth() -> None:
     frame = pd.DataFrame(
         [
-            {"id": 1, "domain": "example.dk", "contact_stage": "new"},
-            {"id": 2, "domain": "example.dk", "contact_stage": "new"},
-            {"id": 3, "domain": "ny-c.dk", "contact_stage": "new"},
+            {"id": 1, "domain": "operator.example.com", "contact_stage": "new"},
+            {"id": 2, "domain": "operator.example.com", "contact_stage": "new"},
+            {"id": 3, "domain": "new-candidate.example.com", "contact_stage": "new"},
         ]
     )
-    filtered = apply_domain_outreach_exclusion(frame, {"example.dk"})
+    filtered = apply_domain_outreach_exclusion(frame, {"operator.example.com"})
     assert 1 not in filtered["id"].tolist()
     assert 2 not in filtered["id"].tolist()
     assert 3 in filtered["id"].tolist()
@@ -386,20 +391,20 @@ def test_main_queue_excludes_domain_from_outreach_event_truth() -> None:
 def test_main_queue_excludes_domain_when_sibling_has_contact_timestamps() -> None:
     frame = pd.DataFrame(
         [
-            {"id": 161, "domain": "officeclub.dk", "contact_stage": "new"},
-            {"id": 249, "domain": "officeclub.dk", "contact_stage": "new"},
-            {"id": 246, "domain": "v74.dk", "contact_stage": "new"},
+            {"id": 161, "domain": "office-hub.example.com", "contact_stage": "new"},
+            {"id": 249, "domain": "office-hub.example.com", "contact_stage": "new"},
+            {"id": 246, "domain": "workspace74.example.com", "contact_stage": "new"},
         ]
     )
-    filtered = apply_domain_outreach_exclusion(frame, {"officeclub.dk", "v74.dk"})
+    filtered = apply_domain_outreach_exclusion(frame, {"office-hub.example.com", "workspace74.example.com"})
     assert filtered.empty
 
 
 def test_main_queue_keeps_non_contacted_domain_and_excludes_discarded() -> None:
     frame = pd.DataFrame(
         [
-            {"id": 401, "domain": "ny-c.dk", "contact_stage": "new"},
-            {"id": 402, "domain": "old.dk", "contact_stage": "discarded"},
+            {"id": 401, "domain": "new-candidate.example.com", "contact_stage": "new"},
+            {"id": 402, "domain": "old-candidate.example.com", "contact_stage": "discarded"},
         ]
     )
     filtered = apply_domain_outreach_exclusion(frame, set())

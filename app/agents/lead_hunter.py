@@ -34,13 +34,13 @@ BLOCKED_PATH_PATTERNS = [
 ]
 
 DOMAIN_BLOCKLIST_SUBSTRINGS = {
-    "lusha.com",
-    "instantoffices.com",
-    "regus.com",
-    "silverdoor.com",
-    "venuu.com",
-    "lejeloven.dk",
-    "forenom.com",
+    "sales-intel.example.com",
+    "office-listings.example.com",
+    "flex-office-platform.example.com",
+    "apartment-listings.example.com",
+    "venue-marketplace.example.com",
+    "rental-law-guide.example.com",
+    "shortstay-platform.example.com",
 }
 
 INGESTION_REJECT_PATH_PATTERNS = [
@@ -90,14 +90,14 @@ SUPPRESSION_CATEGORY_WRONG_GEO = "wrong_geo"
 SUPPRESSION_CATEGORY_OTHER = "other"
 
 SUPPRESSED_DOMAIN_REASONS = {
-    "azureroad.io": SUPPRESSION_CATEGORY_MEDIA,
-    "venuu.com": SUPPRESSION_CATEGORY_MARKETPLACE,
-    "instantoffices.com": SUPPRESSION_CATEGORY_MARKETPLACE,
-    "lokaleportalen.dk": SUPPRESSION_CATEGORY_MARKETPLACE,
-    "cbre.dk": SUPPRESSION_CATEGORY_FM_PROVIDER,
-    "compass-group.dk": SUPPRESSION_CATEGORY_FM_PROVIDER,
-    "lejeloven.dk": SUPPRESSION_CATEGORY_ADVISOR,
-    "handsonhomesmanagement.com": SUPPRESSION_CATEGORY_WRONG_GEO,
+    "travel-media.example.com": SUPPRESSION_CATEGORY_MEDIA,
+    "venue-marketplace.example.com": SUPPRESSION_CATEGORY_MARKETPLACE,
+    "office-listings.example.com": SUPPRESSION_CATEGORY_MARKETPLACE,
+    "local-space-portal.example.com": SUPPRESSION_CATEGORY_MARKETPLACE,
+    "global-facilities.example.com": SUPPRESSION_CATEGORY_FM_PROVIDER,
+    "support-services.example.com": SUPPRESSION_CATEGORY_FM_PROVIDER,
+    "rental-law-guide.example.com": SUPPRESSION_CATEGORY_ADVISOR,
+    "hands-on-homes.example.com": SUPPRESSION_CATEGORY_WRONG_GEO,
 }
 
 SUPPRESSION_COUNTER_KEYS = {
@@ -137,28 +137,28 @@ GOVERNMENT_TERMS = [
 ]
 OPERATOR_VALID_TYPES = {"property_manager", "short_term_operator", "coworking"}
 MARKETPLACE_DOMAIN_PATTERNS = [
-    "venuu.com",
-    "instantoffices.com",
+    "venue-marketplace.example.com",
+    "office-listings.example.com",
 ]
 MEDIA_DOMAIN_PATTERNS = [
-    "azureroad.io",
+    "travel-media.example.com",
 ]
 FM_PROVIDER_DOMAIN_PATTERNS = [
-    "cbre.dk",
-    "compass-group.dk",
+    "global-facilities.example.com",
+    "support-services.example.com",
 ]
 ADVISOR_DOMAIN_PATTERNS = [
-    "lejeloven.dk",
-    "advodan.dk",
+    "rental-law-guide.example.com",
+    "legal-advisor.example.com",
 ]
 SOFTWARE_DOMAIN_PATTERNS = [
-    "lusha.com",
+    "sales-intel.example.com",
 ]
 DIRECTORY_DOMAIN_PATTERNS = [
     "yellowpages",
     "directory",
     "listings",
-    "property24.com",
+    "property-directory.example.com",
 ]
 MARKETPLACE_OPERATOR_TERMS = [
     "marketplace",
@@ -196,7 +196,7 @@ ADVISOR_TERMS = [
     "consultant",
     "consultancy",
     "rent act",
-    "lejeloven",
+    "rent act",
 ]
 SOFTWARE_TERMS = [
     "saas",

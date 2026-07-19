@@ -90,12 +90,16 @@ def _insert_raw_lead(
 def test_canonical_domain_key_is_conservative(value: str, expected: str) -> None:
     assert _normalize_domain_key(value) == expected
 
-def test_kereby_scenario():
+def test_existing_contacted_domain_scenario():
     """Existing contacted lead with one URL, incoming lead with different URL but same domain."""
     connection = _memory_connection()
     
     # 1. Insert existing contacted lead
-    lead1 = _extracted_lead("kereby.dk", "https://kereby.dk/en/about-kereby", "Kereby")
+    lead1 = _extracted_lead(
+        "estate-admin.example.com",
+        "https://estate-admin.example.com/about",
+        "Estate Admin",
+    )
     action1, lead_id1 = insert_or_update_lead(lead1, connection=connection)
     assert action1 == "inserted"
     
@@ -104,7 +108,11 @@ def test_kereby_scenario():
     connection.commit()
     
     # 2. Incoming lead with same domain but different URL
-    lead2 = _extracted_lead("kereby.dk", "https://kereby.dk", "Kereby New")
+    lead2 = _extracted_lead(
+        "estate-admin.example.com",
+        "https://estate-admin.example.com/contact",
+        "Estate Admin New",
+    )
     action2, lead_id2 = insert_or_update_lead(lead2, connection=connection)
     
     # Result: should be updated (or skipped if no fields change), not inserted
@@ -117,26 +125,35 @@ def test_kereby_scenario():
     
     connection.close()
 
-def test_cofoco_scenario():
+def test_contacted_domain_scenario():
     """Same domain with contacted record and new incoming URL should match contacted."""
     connection = _memory_connection()
     
     # 1. Insert lead A (new)
-    leadA = _extracted_lead("cofoco.dk", "https://cofoco.dk/new", "Cofoco New")
+    leadA = _extracted_lead("table-group.example.com", "https://table-group.example.com/new", "Table Group New")
     _, idA = insert_or_update_lead(leadA, connection=connection)
     
     # 2. Insert lead B (contacted)
-    leadB = _extracted_lead("cofoco.dk", "https://cofoco.dk/contacted", "Cofoco Old")
+    leadB = _extracted_lead("table-group.example.com", "https://table-group.example.com/contacted", "Table Group Old")
     # We simulate leadB being already in DB and contacted
     connection.execute(
         "INSERT INTO leads (company_name, website, domain, contact_stage, contacted_at, source, category, city) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        ("Cofoco Old", "https://cofoco.dk/contacted", "cofoco.dk", "contacted", "2026-01-01", "seed", "hotel", "Copenhagen")
+        (
+            "Table Group Old",
+            "https://table-group.example.com/contacted",
+            "table-group.example.com",
+            "contacted",
+            "2026-01-01",
+            "seed",
+            "hotel",
+            "Copenhagen",
+        )
     )
     connection.commit()
     idB = connection.execute("SELECT last_insert_rowid()").fetchone()[0]
     
     # 3. Fetch by domain
-    matched = fetch_lead_by_domain("cofoco.dk", connection=connection)
+    matched = fetch_lead_by_domain("table-group.example.com", connection=connection)
     assert matched["id"] == idB
     assert matched["contact_stage"] == "contacted"
     

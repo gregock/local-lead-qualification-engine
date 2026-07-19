@@ -188,73 +188,73 @@ MINOR_MODIFIER_GROUPS = {
 MOCK_RESULTS: dict[str, list[dict[str, str]]] = {
     "hotel": [
         {
-            "title": "Hotel Alexandra Copenhagen",
-            "url": "https://www.hotelalexandra.dk",
+            "title": "Harbor House Hotel",
+            "url": "https://harbor-house.example.com",
             "snippet": "Boutique hotel in Copenhagen with guest operations, rooms, and hospitality services.",
         },
         {
-            "title": "Copenhagen Island Hotel",
-            "url": "https://www.copenhagenisland.com",
+            "title": "Canal View Hotel",
+            "url": "https://canal-view.example.com",
             "snippet": "Modern Copenhagen hotel with accommodation operations and on-site hospitality services.",
         },
     ],
     "serviced_apartments": [
         {
             "title": "Northstay Apartments",
-            "url": "https://www.staycph.dk",
+            "url": "https://northstay.example.com",
             "snippet": "Short-term rental operations for furnished apartments in Copenhagen.",
         },
         {
             "title": "Host & Home Copenhagen",
-            "url": "https://www.hostandhomecph.com",
+            "url": "https://host-and-home.example.com",
             "snippet": "Guest-ready apartment management, turnover support, and local hosting operations.",
         },
     ],
     "restaurant_group": [
         {
-            "title": "Madklubben",
-            "url": "https://www.madklubben.dk",
+            "title": "Table Group Copenhagen",
+            "url": "https://table-group.example.com",
             "snippet": "Restaurant group operating multiple venues in Copenhagen hospitality and food service.",
         },
         {
-            "title": "Cofoco",
-            "url": "https://cofoco.dk",
+            "title": "North Kitchen Collective",
+            "url": "https://north-kitchen.example.com",
             "snippet": "Copenhagen restaurant and hospitality group running several venues across the city.",
         },
     ],
     "coworking": [
         {
-            "title": "Republic — Workspace & Community",
-            "url": "https://www.republic.dk",
+            "title": "Harbor Workspace Group",
+            "url": "https://harbor-workspace.example.com",
             "snippet": "Coworking and office community operator in Copenhagen with managed workspace facilities.",
         },
         {
-            "title": "Symbion",
-            "url": "https://symbion.dk",
+            "title": "Foundry Office Labs",
+            "url": "https://foundry-office.example.com",
             "snippet": "Copenhagen office and innovation workspace operator with shared facilities and serviced offices.",
         },
     ],
     "housing_association": [
         {
-            "title": "AB Søerne København",
-            "url": "https://www.absoerne.dk",
+            "title": "Canal Housing Association",
+            "url": "https://canal-housing.example.com",
             "snippet": "Andelsboligforening in Copenhagen with building operations and board contact details.",
         },
         {
-            "title": "Boligforeningen Havnebo",
-            "url": "https://www.havnebo.dk",
+            "title": "Harbor Residents Association",
+            "url": "https://harbor-residents.example.com",
             "snippet": "Housing association managing residential properties and maintenance coordination.",
         },
     ],
     "property_manager": [
         {
             "title": "Harbor Property Care",
-            "url": "https://www.nordicpropertycare.dk",
+            "url": "https://harbor-property-care.example.com",
             "snippet": "Residential property management and maintenance coordination across Copenhagen.",
         },
         {
             "title": "Harbour Estate Management",
-            "url": "https://www.harbourestate.dk",
+            "url": "https://harbour-estate.example.com",
             "snippet": "Portfolio administration, inspections, tenant support, and building operations.",
         },
     ],

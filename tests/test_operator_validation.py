@@ -28,9 +28,9 @@ def _lead(
     is_denmark: int = 1,
     is_copenhagen_like: int = 1,
     operator_type: str = "unknown",
-    contact_email: str | None = "ops@example.dk",
+    contact_email: str | None = "ops@example.com",
     phone: str | None = "+4511223344",
-    contact_page: str | None = "https://example.dk/contact",
+    contact_page: str | None = "https://operator.example.com/contact",
     linkedin_url: str | None = "https://linkedin.com/company/example",
     address: str = "Copenhagen",
 ) -> dict[str, object]:
@@ -60,14 +60,14 @@ def _lead(
 @pytest.mark.parametrize(
     ("domain", "text", "expected_reason"),
     [
-        ("azureroad.io", "media company editorial travel magazine", "not_operator_media"),
-        ("venuu.com", "marketplace for venue listings", "not_operator_marketplace"),
-        ("instantoffices.com", "find and compare office listings", "not_operator_marketplace"),
-        ("cbre.dk", "facility management and integrated facilities services", "not_operator_fm_provider"),
-        ("compass-group.dk", "support services and catering services provider", "not_operator_fm_provider"),
-        ("lejeloven.dk", "legal advisor on the danish rent act", "not_operator_advisor"),
-        ("property24.com", "directory and property listings platform", "not_operator_directory"),
-        ("lusha.com", "sales intelligence saas software platform", "not_operator_software"),
+        ("travel-media.example.com", "media company editorial travel magazine", "not_operator_media"),
+        ("venue-marketplace.example.com", "marketplace for venue listings", "not_operator_marketplace"),
+        ("office-listings.example.com", "find and compare office listings", "not_operator_marketplace"),
+        ("global-facilities.example.com", "facility management and integrated facilities services", "not_operator_fm_provider"),
+        ("support-services.example.com", "support services and catering services provider", "not_operator_fm_provider"),
+        ("rental-law-guide.example.com", "legal advisor on the danish rent act", "not_operator_advisor"),
+        ("property-directory.example.com", "directory and property listings platform", "not_operator_directory"),
+        ("sales-intel.example.com", "sales intelligence saas software platform", "not_operator_software"),
     ],
 )
 def test_validate_operator_rejects_known_non_operators(domain: str, text: str, expected_reason: str) -> None:
@@ -80,7 +80,7 @@ def test_validate_operator_rejects_known_non_operators(domain: str, text: str, e
 def test_validate_operator_rejects_wrong_geo() -> None:
     valid, reason = validate_operator(
         _lead(
-            "handsonhomesmanagement.com",
+            "hands-on-homes.example.com",
             text="property management and tenant services",
             is_denmark=0,
             is_copenhagen_like=0,
@@ -95,11 +95,11 @@ def test_validate_operator_rejects_wrong_geo() -> None:
 @pytest.mark.parametrize(
     ("domain", "text", "operator_type"),
     [
-        ("cofoco.dk", "restaurant group operates multiple restaurants with daily diners", "unknown"),
-        ("go-hotel.com", "hotel operator with rooms and ongoing guest stays", "short_term_operator"),
-        ("symbion.dk", "coworking workspace operator with member operations", "coworking"),
-        ("qapartments-cph.com", "serviced apartments operator with guest stays and units", "short_term_operator"),
-        ("staycph.dk", "serviced apartments with recurring guest operations", "short_term_operator"),
+        ("table-group.example.com", "restaurant group operates multiple restaurants with daily diners", "unknown"),
+        ("canal-hotel.example.com", "hotel operator with rooms and ongoing guest stays", "short_term_operator"),
+        ("workspace-labs.example.com", "coworking workspace operator with member operations", "coworking"),
+        ("northstay.example.com", "serviced apartments operator with guest stays and units", "short_term_operator"),
+        ("gueststay.example.com", "serviced apartments with recurring guest operations", "short_term_operator"),
     ],
 )
 def test_validate_operator_allows_known_operator_patterns(domain: str, text: str, operator_type: str) -> None:
@@ -110,7 +110,7 @@ def test_validate_operator_allows_known_operator_patterns(domain: str, text: str
 
 
 def test_should_discard_uses_operator_reason_codes() -> None:
-    lead = _lead("venuu.com", text="marketplace venue listings")
+    lead = _lead("venue-marketplace.example.com", text="marketplace venue listings")
     should_discard, _, discard_reason = should_discard_lead(lead)
 
     assert should_discard is True
@@ -120,7 +120,7 @@ def test_should_discard_uses_operator_reason_codes() -> None:
 
 def test_should_discard_marks_valid_operator() -> None:
     lead = _lead(
-        "cofoco.dk",
+        "table-group.example.com",
         text="restaurant group operates multiple restaurants with daily diners",
     )
     should_discard, _, discard_reason = should_discard_lead(lead)
@@ -134,7 +134,7 @@ def test_should_discard_marks_valid_operator() -> None:
     ("domain", "text", "expected_subtype", "expected_angle"),
     [
         (
-            "cofoco.dk",
+            "table-group.example.com",
             (
                 "restaurant group operates multiple restaurants with booking tables, "
                 "daily operations and recurring diners"
@@ -143,13 +143,13 @@ def test_should_discard_marks_valid_operator() -> None:
             "hospitality_maintenance_support",
         ),
         (
-            "go-hotel.com",
+            "canal-hotel.example.com",
             "hotel group operates rooms, reception and meeting rooms with recurring guest stays",
             "hotel",
             "hospitality_facilities_support",
         ),
         (
-            "symbion.dk",
+            "workspace-labs.example.com",
             (
                 "coworking operator runs shared office workspace with private office, "
                 "dedicated desk, meeting rooms and recurring members"
@@ -158,7 +158,7 @@ def test_should_discard_marks_valid_operator() -> None:
             "coworking_facilities_support",
         ),
         (
-            "qapartments-cph.com",
+            "northstay.example.com",
             (
                 "serviced apartments operator with furnished apartments for short stay, "
                 "long stay and recurring guest stays"
@@ -167,7 +167,7 @@ def test_should_discard_marks_valid_operator() -> None:
             "inspection_turnover_support",
         ),
         (
-            "staycph.dk",
+            "gueststay.example.com",
             (
                 "apartment hotel operator with serviced apartments for recurring guest stays, "
                 "long stay residents and daily operations"
@@ -176,7 +176,7 @@ def test_should_discard_marks_valid_operator() -> None:
             "inspection_turnover_support",
         ),
         (
-            "blaamejsegaarden.dk",
+            "housing-board.example.com",
             (
                 "andelsboligforening housing association board manages residents, units, "
                 "staircases and shared systems with ongoing operations"
@@ -202,7 +202,7 @@ def test_phase2_classifies_operator_subtype_and_angle(
 
 def test_phase2_scoring_v2_applies_for_valid_operator() -> None:
     lead = _lead(
-        "go-hotel.com",
+        "canal-hotel.example.com",
         text=(
             "hotel operator with rooms, reception, meeting rooms, guest stays, "
             "multiple locations and daily operations"
@@ -218,7 +218,7 @@ def test_phase2_scoring_v2_applies_for_valid_operator() -> None:
 
 def test_phase2_scoring_v2_non_operator_never_reaches_medium_or_high() -> None:
     non_operator = _lead(
-        "venuu.com",
+        "venue-marketplace.example.com",
         text="marketplace platform with multiple locations and daily operations",
         contact_email=None,
         phone=None,
@@ -234,14 +234,14 @@ def test_phase2_scoring_v2_non_operator_never_reaches_medium_or_high() -> None:
 @pytest.mark.parametrize(
     ("url", "expected_reason"),
     [
-        ("https://azureroad.io", "media"),
-        ("https://venuu.com/copenhagen", "marketplace"),
-        ("https://instantoffices.com/denmark", "marketplace"),
-        ("https://lokaleportalen.dk", "marketplace"),
-        ("https://cbre.dk", "fm_provider"),
-        ("https://compass-group.dk", "fm_provider"),
-        ("https://lejeloven.dk", "advisor"),
-        ("https://handsonhomesmanagement.com", "wrong_geo"),
+        ("https://travel-media.example.com", "media"),
+        ("https://venue-marketplace.example.com/copenhagen", "marketplace"),
+        ("https://office-listings.example.com/denmark", "marketplace"),
+        ("https://local-space-portal.example.com", "marketplace"),
+        ("https://global-facilities.example.com", "fm_provider"),
+        ("https://support-services.example.com", "fm_provider"),
+        ("https://rental-law-guide.example.com", "advisor"),
+        ("https://hands-on-homes.example.com", "wrong_geo"),
     ],
 )
 def test_phase3a_suppressed_domains(url: str, expected_reason: str) -> None:
@@ -255,11 +255,11 @@ def test_phase3a_suppressed_domains(url: str, expected_reason: str) -> None:
 @pytest.mark.parametrize(
     "url",
     [
-        "https://cofoco.dk",
-        "https://go-hotel.com",
-        "https://symbion.dk",
-        "https://qapartments-cph.com",
-        "https://staycph.dk",
+        "https://table-group.example.com",
+        "https://canal-hotel.example.com",
+        "https://workspace-labs.example.com",
+        "https://northstay.example.com",
+        "https://gueststay.example.com",
     ],
 )
 def test_phase3a_valid_domains_not_suppressed(url: str) -> None:
@@ -282,8 +282,8 @@ def test_phase3a_suppression_runs_before_extraction(monkeypatch: pytest.MonkeyPa
             "results": [
                 {
                     "source": "unit_test",
-                    "title": "Venuu",
-                    "url": "https://venuu.com/copenhagen",
+                    "title": "Venue Marketplace",
+                    "url": "https://venue-marketplace.example.com/copenhagen",
                     "snippet": "marketplace",
                     "query": "test query",
                     "source_query": "test query",
