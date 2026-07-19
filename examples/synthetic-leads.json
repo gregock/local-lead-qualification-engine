@@ -1,0 +1,24 @@
+[
+  {
+    "company_name": "Harbor Workspace Group",
+    "website": "https://example.com/harbor-workspace",
+    "operator_type": "coworking",
+    "contact_email": "operations@example.com",
+    "phone": "+4511223344",
+    "business_summary": "Runs shared offices and meeting rooms across multiple city locations.",
+    "offered_services_text": "Private offices, meeting rooms, event space, and daily facility support.",
+    "fit_reason": "Multi-location workspace operator with recurring facility coordination needs.",
+    "recommended_angle": "day-to-day workspace maintenance support"
+  },
+  {
+    "company_name": "Northstay Apartments",
+    "website": "https://example.com/northstay",
+    "operator_type": "short_term_operator",
+    "contact_email": "hello@example.com",
+    "phone": "+4555667788",
+    "business_summary": "Operates furnished apartments for short stays and corporate guests.",
+    "offered_services_text": "Guest-ready apartments, turnover coordination, and local support.",
+    "fit_reason": "Turnover-driven operator with time-sensitive maintenance needs.",
+    "recommended_angle": "fast response between guest stays"
+  }
+]

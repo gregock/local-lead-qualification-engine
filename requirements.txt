@@ -1,0 +1,4 @@
+requests
+streamlit
+beautifulsoup4
+ddgs
