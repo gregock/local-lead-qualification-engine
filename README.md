@@ -4,6 +4,10 @@ Portfolio-safe edition of a local-first lead discovery and qualification workflo
 
 This repository demonstrates how to turn broad web discovery into a small, auditable queue of business candidates for human review. It uses deterministic filtering, single-page extraction, SQLite persistence, and a Streamlit review console. All examples are synthetic.
 
+## Portfolio Context
+
+This project is a public-safe engineering case study. It focuses on the system design behind local lead qualification: source filtering, contactability extraction, domain dedupe, human review, and event-based handoff. It is intentionally not positioned as a growth-hacking tool or automated outreach product.
+
 ## Public Boundary
 
 This is a public portfolio edition.
@@ -77,6 +81,10 @@ Run tests:
 ## Synthetic Example
 
 See [examples/synthetic-leads.json](examples/synthetic-leads.json) for safe example records.
+
+## GitHub Metadata
+
+Suggested GitHub settings are documented in [docs/github-publication.md](docs/github-publication.md).
 
 ## Recruiter Notes
 
