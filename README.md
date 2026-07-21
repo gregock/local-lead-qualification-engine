@@ -1,12 +1,12 @@
 # Local Lead Qualification Engine
 
-Portfolio-safe edition of a local-first lead discovery and qualification workflow.
+Flagship runnable implementation of a local-first lead discovery and qualification workflow.
 
 This repository demonstrates how to turn broad web discovery into a small, auditable queue of business candidates for human review. It uses deterministic filtering, single-page extraction, SQLite persistence, and a Streamlit review console. All examples are synthetic.
 
 ## Portfolio Context
 
-This project is a public-safe engineering case study. It focuses on the system design behind local lead qualification: source filtering, contactability extraction, domain dedupe, human review, and event-based handoff. It is intentionally not positioned as a growth-hacking tool or automated outreach product.
+This project is a public-safe engineering case study and the main runnable proof point for this workflow. It focuses on source filtering, contactability extraction, domain dedupe, deterministic scoring, human review, and an explicit outreach handoff. It is intentionally not positioned as a growth-hacking tool or automated outreach product.
 
 ## Public Boundary
 
@@ -26,6 +26,10 @@ This is a public portfolio edition.
 5. **Review** candidates in a local Streamlit dashboard.
 6. **Record** outreach as explicit events without turning the tool into a CRM.
 
+## Operational Problem
+
+Broad search results contain too many directories, marketplaces, media sites, and weak matches to be useful for a real outreach queue. This implementation narrows that noisy input into a smaller local review set by prioritizing direct operator websites, contactability, explainable qualification signals, and explicit human decisions.
+
 ## Architecture
 
 ```text
@@ -41,12 +45,26 @@ search provider or mock data
 
 The workflow intentionally stays small: Python, SQLite, Streamlit, and tests.
 
-## Setup
+## End-to-End Workflow
+
+1. Search input is planned from deterministic subtype query sets.
+2. Search results are suppressed or discarded before noisy domains enter review.
+3. Single-page extraction collects contactability and operational evidence.
+4. Qualification assigns deterministic `lead_score` values and outreach priority.
+5. SQLite persists leads, run summaries, search-result outcomes, and outreach events.
+6. Streamlit presents a local human review surface before any real contact attempt.
+
+## Supported Environment
+
+- Python `>=3.10`
+- Validated in CI on Python `3.12`
+- Public repository data is synthetic only
+
+## Installation
 
 ```bash
 python3 -m venv .venv
-./.venv/bin/pip install -r requirements.txt
-./.venv/bin/pip install -r requirements-dev.txt
+./.venv/bin/pip install -e ".[dev]"
 ```
 
 Optional environment variables:
@@ -58,27 +76,92 @@ Optional environment variables:
 | `SEARCH_LANGUAGE` | No | Language bias for search results. |
 | `DDGS_REGION` | No | DuckDuckGo regional bias. Defaults to `dk-da`. |
 
-## Run
+## Validation
+
+Canonical offline validation:
+
+```bash
+python -m scripts.check
+```
+
+That command runs the full pytest suite, executes the deterministic mock demo in a temporary SQLite database, verifies that the run writes meaningful scored synthetic leads, and confirms that the persisted output is usable without any live provider access.
+
+## Offline Demo
 
 Use mock mode for safe local validation:
 
 ```bash
-python3 scripts/run_hunter.py --search-mode mock --db /tmp/local-leads-mock-demo.db
+python3 scripts/run_hunter.py --search-mode mock --max-queries 6 --max-results-per-query 2 --db /tmp/local-leads-mock-demo.db
 ```
 
-This explicit `mock` mode is fully offline. It uses deterministic synthetic records, writes them into SQLite, and keeps `mock_search` provenance visible for dashboard review.
+This explicit `mock` mode is fully offline. The current public demo uses the first six mock-capable categories with two deterministic mock results each, producing 12 synthetic leads in SQLite with `mock_search` provenance.
 
-Launch the dashboard:
+The demo creates:
+
+- one SQLite database file at the path passed with `--db`
+- populated `leads`, `hunter_runs`, and `search_results` tables
+- deterministic scored records using `lead_score`
+
+The legacy `score` column still exists for compatibility, but the active workflow writes and sorts on `lead_score`.
+
+## Streamlit Interface
+
+Launch the dashboard against the generated SQLite database:
 
 ```bash
 ./.venv/bin/streamlit run app/ui/leads_dashboard.py
 ```
 
-Run tests:
+## Direct Test Command
+
+If you only want the test suite:
 
 ```bash
 ./.venv/bin/python -m pytest -q
 ```
+
+## What Runs Publicly
+
+This public repository includes:
+
+- the deterministic workflow code
+- the offline mock/demo path
+- SQLite persistence
+- synthetic example data
+- tests and offline-safe CI validation
+
+It does not include:
+
+- production leads
+- automated outreach
+- private datasets
+- live-account credentials
+- hidden scoring services
+
+## SQLite State
+
+The local database stores:
+
+- lead records and deterministic qualification fields
+- search-result audit rows for each run
+- run summaries
+- outreach events recorded as explicit actions
+
+This keeps the review process inspectable without introducing external infrastructure.
+
+## Human Review Boundary
+
+The repository stops at a human-reviewed operating queue plus recorded outreach events. Real contact decisions, messages, and operational follow-through remain manual and outside this public codebase.
+
+## My Role
+
+I designed and developed the workflow, qualification logic, deterministic scoring model, SQLite persistence layer, mock/demo path, review process, validation surface, and the public-safe publication boundary for this repository.
+
+## AI-assisted Development
+
+I use AI for architecture exploration, implementation support, debugging, tests, documentation, and iteration.
+
+I remain responsible for requirements, workflow design, qualification and scoring rules, database and persistence decisions, validation, privacy and publication boundaries, and accepting or rejecting generated changes.
 
 ## Synthetic Example
 
@@ -93,6 +176,7 @@ Suggested GitHub settings are documented in [docs/github-publication.md](docs/gi
 This project is meant to show:
 
 - local-first workflow design
+- end-to-end runnable implementation
 - deterministic extraction and scoring
 - event-driven handoff boundaries
 - human-in-the-loop review

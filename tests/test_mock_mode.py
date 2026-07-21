@@ -94,6 +94,31 @@ def test_repeated_mock_runs_are_deterministic_without_duplicate_leads() -> None:
     connection.close()
 
 
+def test_mock_demo_validation_shape_persists_twelve_scored_leads() -> None:
+    connection = _memory_connection()
+
+    summary = LeadHunter(connection).run(search_mode="mock", max_queries=6, limit_per_query=2)
+
+    aggregate = connection.execute(
+        """
+        SELECT
+            COUNT(*) AS lead_count,
+            SUM(CASE WHEN source = 'mock_search' THEN 1 ELSE 0 END) AS mock_source_count,
+            SUM(CASE WHEN COALESCE(lead_score, 0) >= 8 THEN 1 ELSE 0 END) AS scored_count,
+            SUM(CASE WHEN score IS NOT NULL THEN 1 ELSE 0 END) AS legacy_score_count
+        FROM leads
+        """
+    ).fetchone()
+
+    assert summary["inserted_leads"] == 12
+    assert summary["total_leads_in_database"] == 12
+    assert int(aggregate["lead_count"] or 0) == 12
+    assert int(aggregate["mock_source_count"] or 0) == 12
+    assert int(aggregate["scored_count"] or 0) == 12
+    assert int(aggregate["legacy_score_count"] or 0) == 0
+    connection.close()
+
+
 def test_marketplace_classification_wins_over_directory_overlap() -> None:
     valid, reason = validate_operator(
         {

@@ -1,5 +1,11 @@
 # GitHub Publication
 
+## Classification
+
+`Flagship runnable implementation`
+
+This public repository contains a deterministic offline workflow, tests, SQLite persistence, synthetic evidence, and CI-safe validation suitable for portfolio review.
+
 ## Repository Name
 
 `local-lead-qualification-engine`
@@ -40,9 +46,7 @@ Recommended GitHub settings:
 
 ## Pinning Recommendation
 
-Use as a supporting repo first.
-
-Pin only if the GitHub profile needs a fourth proof point around acquisition intelligence, local-first data workflows, or human-reviewed decision support. The current three pinned repos already cover the primary story.
+Pin according to the portfolio story you want to emphasize, but describe it consistently as a flagship runnable implementation rather than a supporting proof point.
 
 ## Pre-Publication Checklist
 
@@ -50,6 +54,5 @@ Pin only if the GitHub profile needs a fourth proof point around acquisition int
 - No production business name appears.
 - No real leads, emails, phone numbers, databases, exports, screenshots, or private strategy docs are tracked.
 - `git remote -v` is empty before creating the GitHub remote.
-- `python3 scripts/run_hunter.py --search-mode mock --max-queries 1 --max-results-per-query 2` passes.
-- Python syntax check passes.
+- `python -m scripts.check` passes.
 - GitHub description and topics match this file.

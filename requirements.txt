@@ -1,4 +1,4 @@
-requests
-streamlit
-beautifulsoup4
-ddgs
+requests>=2.31,<3
+streamlit>=1.36,<2
+beautifulsoup4>=4.12,<5
+ddgs>=9,<10
