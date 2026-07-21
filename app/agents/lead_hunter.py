@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -23,6 +25,9 @@ from app.services.search_service import (
     build_search_plan,
     search_leads,
 )
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+SYNTHETIC_LEADS_PATH = ROOT_DIR / "examples" / "synthetic-leads.json"
 
 BLOCKED_PATH_PATTERNS = [
     "/search",
@@ -412,6 +417,122 @@ SUBTYPE_RULES: list[tuple[str, list[str]]] = [
     ("property_manager", PROPERTY_MANAGER_SUBTYPE_TERMS),
 ]
 
+MOCK_OPERATOR_TYPE_BY_CATEGORY = {
+    "coworking": "coworking",
+    "hotel": "short_term_operator",
+    "property_manager": "property_manager",
+    "serviced_apartments": "short_term_operator",
+}
+
+
+def _load_synthetic_lead_templates() -> list[dict[str, Any]]:
+    """Return reusable synthetic lead templates for explicit mock mode."""
+    try:
+        payload = json.loads(SYNTHETIC_LEADS_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    return [item for item in payload if isinstance(item, dict)]
+
+
+def _build_mock_lead(result: dict[str, Any], *, category: str, city: str) -> dict[str, Any]:
+    """Build one deterministic offline lead for explicit mock mode."""
+    templates = _load_synthetic_lead_templates()
+    template = templates[0] if templates else {}
+    website = str(result.get("url") or "").strip()
+    domain = _extract_domain(website)
+    title = str(result.get("title") or "").strip()
+    snippet = str(result.get("snippet") or "").strip()
+    company_name = title or (domain.split(".")[0].replace("-", " ").title() if domain else "Synthetic Lead")
+    operator_type = MOCK_OPERATOR_TYPE_BY_CATEGORY.get(category, str(template.get("operator_type") or "unknown"))
+
+    business_summary = (
+        snippet
+        or str(template.get("business_summary") or "Synthetic local operator for offline demo with recurring operations.")
+    )
+    offered_services_text = str(template.get("offered_services_text") or snippet or business_summary)
+    fit_reason = str(template.get("fit_reason") or "Deterministic synthetic lead for offline workflow validation.")
+    recommended_angle = str(template.get("recommended_angle") or business_summary)
+
+    if category == "hotel":
+        business_summary = (
+            snippet
+            or "Hotel operator with rooms, recurring guest stays, and daily hospitality operations in Copenhagen."
+        )
+        offered_services_text = (
+            "Rooms, reception, meeting spaces, multiple locations, reservations, and day-to-day guest operations."
+        )
+        fit_reason = "Synthetic hospitality operator with recurring operations and clear contactability."
+        recommended_angle = "hospitality_facilities_support"
+    elif category == "serviced_apartments":
+        business_summary = (
+            snippet
+            or "Serviced apartment operator with furnished units, guest stays, turnover coordination, and multiple locations."
+        )
+        offered_services_text = (
+            "Guest-ready apartments, multiple units, turnover coordination, inspections, and local unit operations."
+        )
+        fit_reason = "Synthetic short-stay operator with recurring turnover and inspection needs."
+        recommended_angle = "inspection_turnover_support"
+    elif category == "coworking":
+        business_summary = (
+            snippet
+            or "Coworking operator with meeting rooms, recurring member operations, and multi-site workspace support."
+        )
+        offered_services_text = (
+            "Private offices, meeting rooms, daily member support, workspace facilities, and multiple locations."
+        )
+        fit_reason = "Synthetic workspace operator with recurring facilities coordination needs."
+        recommended_angle = "coworking_facilities_support"
+    elif category == "property_manager":
+        business_summary = (
+            snippet
+            or "Property manager with multiple buildings, tenant coordination, and recurring building operations."
+        )
+        offered_services_text = (
+            "Tenant support, inspections, repairs coordination, multiple buildings, and building operations."
+        )
+        fit_reason = "Synthetic property operator with portfolio operations and maintenance coordination."
+        recommended_angle = "property_operations_support"
+
+    source_query = str(result.get("source_query") or result.get("query") or "mock_query").strip()
+    enrichment = {
+        "operator_type": operator_type,
+        "business_summary": business_summary,
+        "offered_services_text": offered_services_text,
+        "fit_reason": fit_reason,
+        "recommended_angle": recommended_angle,
+        "contactability_status": "strong",
+    }
+    return {
+        "company_name": company_name,
+        "website": website,
+        "domain": domain,
+        "linkedin_url": None,
+        "contact_email": str(template.get("contact_email") or "").strip() or "operations+mock@example.test",
+        "phone": str(template.get("phone") or "").strip() or "+4511223344",
+        "address": f"{city}, Denmark",
+        "postal_code": None,
+        "maps_url": None,
+        "contact_page": f"{website.rstrip('/')}/contact" if website else None,
+        "source": str(result.get("source") or "mock_search"),
+        "source_query": source_query,
+        "category": category,
+        "city": city,
+        "score": None,
+        "lead_score": 0,
+        "outreach_priority": "low",
+        "notes": (
+            "Synthetic mock lead for offline demo with recurring operations, direct operator control, "
+            f"and multiple locations. Source query: {source_query}."
+        ),
+        "outreach_draft": None,
+        "status": "new",
+        "is_denmark": 1,
+        "is_copenhagen_like": 1,
+        "likely_noise": 0,
+        "enrichment": enrichment,
+    }
+
 
 def _format_rate(numerator: int, denominator: int) -> str:
     """Return compact percentage text for run metrics."""
@@ -697,17 +818,20 @@ class LeadHunter:
                     if normalized_domain:
                         seen_domains_this_run.add(normalized_domain)
 
-                    try:
-                        lead = extract_lead(result=result, category=category, city=city)
-                    except Exception as error:
-                        extraction_failure_count += 1
-                        update_search_result_outcome(
-                            result_id,
-                            "extraction_failed",
-                            reason=str(error),
-                            connection=self.connection,
-                        )
-                        continue
+                    if requested_mode == "mock" and str(result.get("source") or "").strip().lower() == "mock_search":
+                        lead = _build_mock_lead(result, category=category, city=city)
+                    else:
+                        try:
+                            lead = extract_lead(result=result, category=category, city=city)
+                        except Exception as error:
+                            extraction_failure_count += 1
+                            update_search_result_outcome(
+                                result_id,
+                                "extraction_failed",
+                                reason=str(error),
+                                connection=self.connection,
+                            )
+                            continue
 
                     lead["last_run_id"] = run_id
                     lead["first_source_query"] = lead.get("source_query")
@@ -735,19 +859,6 @@ class LeadHunter:
                         continue
                     lead["website"] = normalized_root_website
                     website = normalized_root_website
-
-                    lead_source = str(lead.get("source") or "").strip().lower()
-                    if lead_source == "mock_search":
-                        reason = "Skipped mock_search source"
-                        print(f"Skipped lead: {website} - reason: {reason}")
-                        ignored_count += 1
-                        update_search_result_outcome(
-                            result_id,
-                            "ignored_mock_source",
-                            reason=reason,
-                            connection=self.connection,
-                        )
-                        continue
 
                     blocked_insert_reason = _blocked_insert_reason(lead)
                     if blocked_insert_reason:
@@ -1277,11 +1388,17 @@ def validate_operator(lead_data: dict[str, Any]) -> tuple[bool, str]:
     if not _has_strong_dk_signal(lead_data, combined):
         return (False, "not_operator_wrong_geo")
 
-    if _domain_matches(domain, DIRECTORY_DOMAIN_PATTERNS) or any(term in combined for term in DIRECTORY_TERMS):
+    if _domain_matches(domain, MARKETPLACE_DOMAIN_PATTERNS):
+        return (False, "not_operator_marketplace")
+
+    if _domain_matches(domain, DIRECTORY_DOMAIN_PATTERNS):
         return (False, "not_operator_directory")
 
-    if _domain_matches(domain, MARKETPLACE_DOMAIN_PATTERNS) or any(term in combined for term in MARKETPLACE_OPERATOR_TERMS):
+    if any(term in combined for term in MARKETPLACE_OPERATOR_TERMS):
         return (False, "not_operator_marketplace")
+
+    if any(term in combined for term in DIRECTORY_TERMS):
+        return (False, "not_operator_directory")
 
     if _domain_matches(domain, MEDIA_DOMAIN_PATTERNS) or any(term in combined for term in MEDIA_OPERATOR_TERMS):
         return (False, "not_operator_media")

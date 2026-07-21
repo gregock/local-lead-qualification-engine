@@ -63,8 +63,10 @@ Optional environment variables:
 Use mock mode for safe local validation:
 
 ```bash
-./.venv/bin/python scripts/run_hunter.py --search-mode mock
+python3 scripts/run_hunter.py --search-mode mock --db /tmp/local-leads-mock-demo.db
 ```
+
+This explicit `mock` mode is fully offline. It uses deterministic synthetic records, writes them into SQLite, and keeps `mock_search` provenance visible for dashboard review.
 
 Launch the dashboard:
 

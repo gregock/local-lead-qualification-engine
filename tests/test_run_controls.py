@@ -123,11 +123,15 @@ def test_run_hunter_parse_args_defaults() -> None:
     assert args.search_mode == "auto"
     assert args.max_queries is None
     assert args.max_results_per_query is None
+    assert args.db is None
 
 
 def test_run_hunter_parse_args_accepts_control_flags() -> None:
-    args = parse_args(["--search-mode", "mock", "--max-queries", "2", "--max-results-per-query", "3"])
+    args = parse_args(
+        ["--search-mode", "mock", "--max-queries", "2", "--max-results-per-query", "3", "--db", "/tmp/mock.db"]
+    )
 
     assert args.search_mode == "mock"
     assert args.max_queries == 2
     assert args.max_results_per_query == 3
+    assert args.db == "/tmp/mock.db"

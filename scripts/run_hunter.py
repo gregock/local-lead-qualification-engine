@@ -12,7 +12,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from app.agents.lead_hunter import LeadHunter
-from app.db.database import init_db
+from app.db.database import get_connection, init_db
 from app.services.search_service import SEARCH_MODE_OPTIONS, SearchUnavailableError
 
 
@@ -112,6 +112,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Optional cap on number of search results fetched per query.",
     )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Optional SQLite path for the local run.",
+    )
     parser.epilog = "Recommended controlled validation: python scripts/run_hunter.py --max-queries 40 --max-results-per-query 10"
     return parser.parse_args(argv)
 
@@ -120,7 +125,11 @@ def main() -> None:
     """Initialize the database, run the hunter, and print a short summary."""
     args = parse_args()
 
-    connection = init_db()
+    if args.db:
+        connection = get_connection(args.db)
+        init_db(connection)
+    else:
+        connection = init_db()
     hunter = LeadHunter(connection)
     run_kwargs: dict[str, object] = {"search_mode": args.search_mode}
     if args.max_queries is not None:

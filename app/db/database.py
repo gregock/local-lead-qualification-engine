@@ -2982,6 +2982,8 @@ def _backfill_derived_fields(connection: sqlite3.Connection) -> None:
             is_denmark,
             is_copenhagen_like,
             likely_noise,
+            is_operator,
+            operator_subtype,
             lead_score,
             outreach_priority,
             contact_stage,
@@ -3066,19 +3068,25 @@ def _backfill_derived_fields(connection: sqlite3.Connection) -> None:
         if existing.get("contact_stage") != normalized_stage:
             updates["contact_stage"] = normalized_stage
 
-        derived_score = _calculate_backfill_lead_score(
-            domain=normalized_domain,
-            source_query=normalized_source_query,
-            review_label=existing.get("review_label"),
-            is_denmark=is_denmark,
-            is_copenhagen_like=is_copenhagen_like,
-            likely_noise=likely_noise,
-            contact_email=existing.get("contact_email"),
-            contact_page=existing.get("contact_page"),
-            notes=existing.get("notes"),
-            combined_text=combined_text,
-            website=normalized_website,
-        )
+        existing_score = existing.get("lead_score")
+        is_operator = int(existing.get("is_operator") or 0) == 1
+        has_operator_subtype = str(existing.get("operator_subtype") or "").strip().lower() not in {"", "unknown"}
+        if existing_score not in (None, "") and is_operator and has_operator_subtype:
+            derived_score = int(existing_score)
+        else:
+            derived_score = _calculate_backfill_lead_score(
+                domain=normalized_domain,
+                source_query=normalized_source_query,
+                review_label=existing.get("review_label"),
+                is_denmark=is_denmark,
+                is_copenhagen_like=is_copenhagen_like,
+                likely_noise=likely_noise,
+                contact_email=existing.get("contact_email"),
+                contact_page=existing.get("contact_page"),
+                notes=existing.get("notes"),
+                combined_text=combined_text,
+                website=normalized_website,
+            )
         if existing.get("lead_score") in (None, "") or int(existing["lead_score"]) != derived_score:
             updates["lead_score"] = derived_score
 
