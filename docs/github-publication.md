@@ -12,20 +12,18 @@ This public repository contains a deterministic offline workflow, tests, SQLite 
 
 ## Description
 
-Local-first lead qualification workflow with deterministic filtering, SQLite persistence, human review, and event-based handoff.
+Runnable local-first lead qualification workflow with deterministic scoring, SQLite persistence, synthetic data, and human review.
 
 ## Topics
 
-- `portfolio`
+- `decision-support`
+- `human-in-the-loop`
+- `lead-qualification`
 - `python`
 - `sqlite`
 - `streamlit`
-- `lead-qualification`
 - `workflow-automation`
-- `human-in-the-loop`
-- `data-pipeline`
-- `local-first`
-- `decision-support`
+- `portfolio-project`
 
 ## Website
 
