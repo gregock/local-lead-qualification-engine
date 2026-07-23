@@ -138,6 +138,10 @@ It does not include:
 - live-account credentials
 - hidden scoring services
 
+## License
+
+This repository is available for portfolio review and professional evaluation under the [Portfolio Evaluation License](LICENSE). It is not open source and may not be used in production, redistributed, or incorporated into another project without prior written permission.
+
 ## SQLite State
 
 The local database stores:
