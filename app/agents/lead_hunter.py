@@ -674,8 +674,16 @@ class LeadHunter:
         limit_per_query: int = 5,
         search_mode: str = "auto",
         max_queries: int | None = None,
+        candidate_limit: int | None = None,
+        candidate_offset: int = 0,
+        dry_run: bool = False,
     ) -> dict[str, Any]:
         """Discover, normalize, and store leads for the selected categories."""
+        if candidate_limit is not None and int(candidate_limit) <= 0:
+            raise ValueError("candidate_limit must be a positive integer")
+        if int(candidate_offset) < 0:
+            raise ValueError("candidate_offset must be a non-negative integer")
+
         prior_query_metrics = _fetch_latest_run_query_metrics(connection=self.connection)
         try:
             if max_queries is None:
@@ -719,6 +727,7 @@ class LeadHunter:
         discarded_by_subtype: dict[str, int] = {}
         query_metrics_by_key: dict[tuple[str, str], dict[str, Any]] = {}
         modes_used: set[str] = set()
+        result_sources_used: set[str] = set()
         requested_mode = search_mode if search_mode in SEARCH_MODE_OPTIONS else "auto"
         query_summary_lines = [
             f"[{item.get('operator_subtype') or item.get('category') or 'unknown'}] {item['query']}"
@@ -752,6 +761,8 @@ class LeadHunter:
                     limit=limit_per_query,
                     mode=requested_mode,
                     allow_mock_fallback=requested_mode == "mock",
+                    candidate_limit=candidate_limit,
+                    candidate_offset=candidate_offset,
                 )
                 modes_used.add(str(search_response["mode_used"]))
                 query_metrics["raw_results_count"] += len(search_response["results"])
@@ -759,7 +770,11 @@ class LeadHunter:
                     result = dict(result or {})
                     result["source_query"] = str(result.get("source_query") or result.get("query") or query).strip()
                     result["query"] = str(result.get("query") or result.get("source_query") or query).strip()
+                    result["discovery_mode"] = str(
+                        result.get("discovery_mode") or search_response["mode_used"] or requested_mode
+                    ).strip()
                     result["operator_subtype"] = subtype
+                    result_sources_used.add(str(result.get("source") or "unknown"))
                     processed_count += 1
                     results_by_subtype[subtype] = results_by_subtype.get(subtype, 0) + 1
                     result_id = create_search_result(
@@ -992,6 +1007,7 @@ class LeadHunter:
                 notes=(
                     f"requested_mode={requested_mode}; "
                     f"modes_used={','.join(sorted(modes_used)) or 'none'}; "
+                    f"sources_used={','.join(sorted(result_sources_used)) or 'none'}; "
                     f"search_unavailable={error}; "
                     f"duplicate_existing={duplicate_existing_count}; "
                     f"duplicate_current_run={duplicate_current_run_count}; "
@@ -1035,6 +1051,7 @@ class LeadHunter:
             notes=(
                 f"requested_mode={requested_mode}; "
                 f"modes_used={','.join(sorted(modes_used)) or 'mock_fallback'}; "
+                f"sources_used={','.join(sorted(result_sources_used)) or 'none'}; "
                 f"duplicate_existing={duplicate_existing_count}; "
                 f"duplicate_current_run={duplicate_current_run_count}; "
                 f"likely_noise={likely_noise_count}; "
@@ -1101,6 +1118,8 @@ class LeadHunter:
             "requested_search_mode": requested_mode,
             "search_mode": summarized_mode,
             "search_modes_used": sorted(modes_used),
+            "result_sources_used": sorted(result_sources_used),
+            "dry_run": bool(dry_run),
             "queries_executed_by_subtype": queries_executed_by_subtype,
             "results_by_subtype": results_by_subtype,
             "inserted_by_subtype": inserted_by_subtype,

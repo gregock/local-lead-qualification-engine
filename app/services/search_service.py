@@ -184,6 +184,12 @@ MINOR_MODIFIER_GROUPS = {
     "company": {"company", "virksomhed"},
 }
 
+DISCOVERY_MODE_AUTO = "auto"
+DISCOVERY_MODE_BRAVE = "brave"
+DISCOVERY_MODE_DDGS = "ddgs"
+DISCOVERY_MODE_MOCK = "mock"
+DISCOVERY_MODE_MOCK_FALLBACK = "mock_fallback"
+
 
 MOCK_RESULTS: dict[str, list[dict[str, str]]] = {
     "hotel": [
@@ -479,6 +485,8 @@ def search_leads(
     limit: int = 5,
     mode: str = "auto",
     allow_mock_fallback: bool = False,
+    candidate_limit: int | None = None,
+    candidate_offset: int = 0,
 ) -> dict[str, Any]:
     """Return normalized search results using the requested search mode."""
     requested_mode = mode.lower().strip()
@@ -488,26 +496,48 @@ def search_leads(
         if candidate_mode == "brave":
             results, reason = _search_brave(query=query, category=category, city=city, limit=limit)
             if results is not None:
-                return {"mode_used": "brave", "results": results}
+                return {
+                    "mode_used": DISCOVERY_MODE_BRAVE,
+                    "results": apply_candidate_window(
+                        results,
+                        limit=candidate_limit,
+                        offset=candidate_offset,
+                    ),
+                }
             if reason:
                 attempts.append(reason)
         elif candidate_mode == "ddgs":
             results, reason = _search_ddgs(query=query, category=category, city=city, limit=limit)
             if results is not None:
-                return {"mode_used": "ddgs", "results": results}
+                return {
+                    "mode_used": DISCOVERY_MODE_DDGS,
+                    "results": apply_candidate_window(
+                        results,
+                        limit=candidate_limit,
+                        offset=candidate_offset,
+                    ),
+                }
             if reason:
                 attempts.append(reason)
         else:
             if requested_mode == "mock":
                 return {
-                    "mode_used": "mock",
-                    "results": _mock_search(query, category, city, limit),
+                    "mode_used": DISCOVERY_MODE_MOCK,
+                    "results": apply_candidate_window(
+                        _mock_search(query, category, city, limit),
+                        limit=candidate_limit,
+                        offset=candidate_offset,
+                    ),
                     "fallback_reason": "explicit_mock_mode",
                 }
             if allow_mock_fallback:
                 return {
-                    "mode_used": "mock_fallback",
-                    "results": _mock_search(query, category, city, limit),
+                    "mode_used": DISCOVERY_MODE_MOCK_FALLBACK,
+                    "results": apply_candidate_window(
+                        _mock_search(query, category, city, limit),
+                        limit=candidate_limit,
+                        offset=candidate_offset,
+                    ),
                     "fallback_reason": ", ".join(attempts) if attempts else "real_search_unavailable",
                 }
             attempts.append("mock_fallback_disabled")
@@ -593,6 +623,7 @@ def _normalize_brave_results(
             query=query,
             category=category,
             city=city,
+            discovery_mode=DISCOVERY_MODE_BRAVE,
         )
         if normalized:
             normalized_results.append(normalized)
@@ -655,6 +686,7 @@ def _search_ddgs(
             query=query,
             category=category,
             city=city,
+            discovery_mode=DISCOVERY_MODE_DDGS,
         )
         if normalized:
             normalized_results.append(normalized)
@@ -670,6 +702,8 @@ def _normalize_search_result(
     query: str,
     category: str,
     city: str,
+    discovery_mode: str | None = None,
+    source_metadata: dict[str, Any] | None = None,
 ) -> dict[str, str] | None:
     """Return one normalized search result or None when required fields are missing."""
     normalized_title = str(title or "").strip()
@@ -678,16 +712,75 @@ def _normalize_search_result(
     if not normalized_title or not normalized_url:
         return None
 
+    return normalize_discovery_candidate(
+        source=source,
+        discovery_mode=discovery_mode or source,
+        title=normalized_title,
+        url=normalized_url,
+        snippet=normalized_snippet,
+        query=query,
+        category=category,
+        city=city,
+        source_metadata=source_metadata,
+    )
+
+
+def normalize_discovery_candidate(
+    *,
+    source: str,
+    discovery_mode: str,
+    title: Any,
+    url: Any,
+    snippet: Any = "",
+    query: str,
+    category: str,
+    city: str,
+    source_metadata: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Return one normalized discovery candidate or None when required fields are missing."""
+    normalized_title = str(title or "").strip()
+    normalized_url = str(url or "").strip()
+    normalized_snippet = str(snippet or "").strip()
+    if not normalized_title or not normalized_url:
+        return None
+
+    metadata = source_metadata if isinstance(source_metadata, dict) else {}
+
     return {
         "title": normalized_title,
+        "candidate_name": normalized_title,
         "url": normalized_url,
+        "candidate_url": normalized_url,
         "snippet": normalized_snippet,
-        "source": source,
+        "description": normalized_snippet,
+        "source": str(source or "").strip(),
+        "discovery_mode": str(discovery_mode or "").strip(),
         "query": query,
         "source_query": query,
         "category": category,
         "city": city,
+        "source_metadata": deepcopy(metadata),
     }
+
+
+def apply_candidate_window(
+    candidates: list[dict[str, Any]],
+    *,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Return a deterministic candidate slice for source-specific batch processing."""
+    if limit is not None and int(limit) <= 0:
+        raise ValueError("candidate limit must be a positive integer")
+    if int(offset) < 0:
+        raise ValueError("candidate offset must be a non-negative integer")
+
+    start = int(offset)
+    if limit is None:
+        window = candidates[start:]
+    else:
+        window = candidates[start : start + int(limit)]
+    return [dict(candidate) for candidate in window]
 
 
 def _ddgs_runner_script() -> str:
@@ -741,16 +834,16 @@ def _mock_search(query: str, category: str, city: str, limit: int) -> list[dict[
 
     for item in base_results[:limit]:
         normalized_results.append(
-            {
-                "title": item["title"],
-                "url": item["url"],
-                "snippet": item["snippet"],
-                "source": MOCK_SOURCE,
-                "query": query,
-                "source_query": query,
-                "category": category,
-                "city": city,
-            }
+            normalize_discovery_candidate(
+                source=MOCK_SOURCE,
+                discovery_mode=DISCOVERY_MODE_MOCK,
+                title=item["title"],
+                url=item["url"],
+                snippet=item["snippet"],
+                query=query,
+                category=category,
+                city=city,
+            )
         )
 
-    return normalized_results
+    return [result for result in normalized_results if result is not None]

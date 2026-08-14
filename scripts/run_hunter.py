@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -91,6 +92,43 @@ def _positive_int(value: str) -> int:
     return parsed
 
 
+def _non_negative_int(value: str) -> int:
+    """Return a parsed non-negative integer for future source-specific batch controls."""
+    try:
+        parsed = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be a non-negative integer") from error
+    if parsed < 0:
+        raise argparse.ArgumentTypeError("must be a non-negative integer")
+    return parsed
+
+
+def open_hunter_connection(
+    *,
+    dry_run: bool,
+    db_path: str | None = None,
+) -> sqlite3.Connection:
+    """Return the real DB connection or an isolated in-memory clone."""
+    if db_path:
+        source = get_connection(db_path)
+        init_db(source)
+    else:
+        source = init_db()
+
+    if not dry_run:
+        return source
+
+    clone = sqlite3.connect(":memory:")
+    clone.row_factory = sqlite3.Row
+
+    try:
+        source.backup(clone)
+    finally:
+        source.close()
+
+    return clone
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Return parsed CLI arguments for the local lead hunter runner."""
     parser = argparse.ArgumentParser(description="Run the lead hunter locally.")
@@ -117,6 +155,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Optional SQLite path for the local run.",
     )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help=(
+            "Run against an in-memory clone of the selected database. "
+            "Discovery and extraction still execute, but database writes are not persisted."
+        ),
+    )
     parser.epilog = "Recommended controlled validation: python scripts/run_hunter.py --max-queries 40 --max-results-per-query 10"
     return parser.parse_args(argv)
 
@@ -125,13 +171,12 @@ def main() -> None:
     """Initialize the database, run the hunter, and print a short summary."""
     args = parse_args()
 
-    if args.db:
-        connection = get_connection(args.db)
-        init_db(connection)
-    else:
-        connection = init_db()
+    connection = open_hunter_connection(
+        dry_run=args.dry_run,
+        db_path=args.db,
+    )
     hunter = LeadHunter(connection)
-    run_kwargs: dict[str, object] = {"search_mode": args.search_mode}
+    run_kwargs: dict[str, object] = {"search_mode": args.search_mode, "dry_run": args.dry_run}
     if args.max_queries is not None:
         run_kwargs["max_queries"] = args.max_queries
     if args.max_results_per_query is not None:
@@ -148,9 +193,11 @@ def main() -> None:
         raise SystemExit(2)
 
     print("Local Lead Qualification Engine")
+    print(f"Dry run: {'yes' if args.dry_run else 'no'}")
     print(f"Requested search mode: {summary['requested_search_mode']}")
     print(f"Search mode used: {summary['search_mode']}")
     print(f"Search modes used: {', '.join(summary['search_modes_used']) or 'none'}")
+    print(f"Sources used: {', '.join(summary.get('result_sources_used', [])) or 'none'}")
     print(f"Run ID: {summary['run_id']}")
     print(f"City: {summary['city']}")
     print(f"Categories: {len(summary['categories'])}")
@@ -178,6 +225,7 @@ def main() -> None:
     print(f"Ignored non-company results: {summary['ignored_non_company_results']}")
     print(f"Extraction failures: {summary['extraction_failed_results']}")
     print(f"Total leads in database: {summary['total_leads_in_database']}")
+    print(f"Persisted changes: {'no' if args.dry_run else 'yes'}")
     for line in _format_subtype_summary(summary):
         print(line)
     for line in _format_top_query_metrics(summary, "top_queries_by_inserted", "Top queries by inserted:"):
