@@ -1,21 +1,43 @@
-# Outreach Guidelines
+# Review And Downstream Workflow Notes
 
-This public edition does not send outreach and does not include real outreach history.
+This repository is not documented as an outreach automation system and does not send email.
 
-The dashboard can generate a structured prompt block for manual review. Use it only with synthetic examples or your own private local data.
+Any downstream contact workflow is manual and outside the core portfolio story. The current public architecture stops at:
 
-## Rules
+```text
+Discover
+  -> Normalize
+  -> Qualify
+  -> Review
+  -> Accept / Reject
+  -> Export or record downstream workflow events
+```
 
-- Derive one operational insight from the candidate data.
-- Do not invent facts.
-- Keep the message short.
-- Keep the first sentence specific to the operator.
-- Record a contact attempt only after a real manual action.
+## What This Document Covers
 
-## Synthetic Operator Types
+This file exists only to clarify the downstream manual boundary.
 
-- `property_manager`: recurring maintenance and unit-readiness context.
-- `short_term_operator`: turnover and fast-response context.
-- `coworking`: shared-space facilities context.
-- `advisor`: handoff, readiness, or referral context.
-- `unknown`: cautious review-only context.
+- The dashboard can help a reviewer inspect qualified records.
+- A reviewer can accept or reject records.
+- A reviewer can export or record downstream workflow events manually.
+- Any actual message drafting or sending is outside the core public implementation story.
+
+## Public Guidance
+
+- Do not invent facts from thin evidence.
+- Treat the qualified record as a review starting point, not as guaranteed truth.
+- Record a downstream event only after a real manual action.
+- Keep manual follow-through outside the architecture claims for this repository.
+
+## Why It Is Still Present
+
+The codebase retains optional downstream workflow/event support as an audit capability, but that is no longer the primary way the repository should be understood.
+
+The main portfolio value is:
+
+- multi-source normalization
+- structured identity handling
+- conservative qualification
+- local persistence
+- human review
+- offline validation
