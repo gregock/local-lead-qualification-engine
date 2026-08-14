@@ -48,6 +48,7 @@ from app.db.database import (
     _normalize_domain_key,
     is_structured_identity,
 )
+from app.services.osm_service import DEFAULT_EXAMPLE_BBOX
 from app.services.outreach_service import generate_email_draft, generate_linkedin_draft
 from app.services.search_service import SEARCH_MODE_OPTIONS
 
@@ -80,6 +81,20 @@ OUTREACH_LANDING_PAGE_BY_CATEGORY = {
     "advisor": "https://example.com/services/property-maintenance-copenhagen",
     "unknown": "https://example.com/services/property-maintenance-copenhagen",
 }
+SOURCE_LABELS = {
+    "openstreetmap": "OpenStreetMap",
+    "mock_search": "Mock",
+    "brave_search": "Brave Search",
+    "ddgs_search": "DuckDuckGo",
+}
+DISCOVERY_MODES_BY_SOURCE = {
+    "openstreetmap": "osm",
+    "mock_search": "mock",
+    "brave_search": "brave",
+    "ddgs_search": "ddgs",
+}
+WEBSITE_AVAILABILITY_OPTIONS = ["All", "Has commercial website", "No commercial website"]
+REVIEW_STATE_OPTIONS = ["All", "Unreviewed", "Accepted", "Maybe", "Rejected", "Discarded"]
 
 
 def load_leads() -> list[dict[str, object]]:
@@ -87,12 +102,12 @@ def load_leads() -> list[dict[str, object]]:
     return fetch_all_leads()
 
 
-def run_hunter_now(search_mode: str) -> dict[str, object]:
+def run_hunter_now(search_mode: str, run_kwargs: dict[str, object] | None = None) -> dict[str, object]:
     """Run the lead hunter and return its summary."""
     connection = init_db()
     try:
         hunter = LeadHunter(connection)
-        summary = hunter.run(search_mode=search_mode)
+        summary = hunter.run(search_mode=search_mode, **(run_kwargs or {}))
         summary["timestamp"] = _now_label()
         return summary
     finally:
@@ -174,6 +189,9 @@ def prepare_dataframe(leads: list[dict[str, object]]) -> pd.DataFrame:
 
     defaults: dict[str, object] = {
         "domain": "",
+        "source": "",
+        "website": "",
+        "created_at": "",
         "linkedin_url": "",
         "contact_email": "",
         "phone": "",
@@ -208,6 +226,8 @@ def prepare_dataframe(leads: list[dict[str, object]]) -> pd.DataFrame:
         if column not in dataframe.columns:
             dataframe[column] = default
 
+    dataframe["website"] = dataframe["website"].fillna("").astype(str).str.strip()
+    dataframe["source"] = dataframe["source"].fillna("").astype(str).str.strip()
     dataframe["domain"] = dataframe["domain"].fillna("").astype(str).map(_normalize_domain_key)
     dataframe.loc[dataframe["domain"] == "", "domain"] = dataframe["website"].apply(derive_domain)
     for column in [
@@ -240,6 +260,18 @@ def prepare_dataframe(leads: list[dict[str, object]]) -> pd.DataFrame:
         dataframe[column] = dataframe[column].apply(as_bool)
     dataframe["contact_form_detected"] = dataframe["notes"].apply(has_contact_form_signal)
     dataframe["contact_surface"] = dataframe.apply(build_contact_surface_label, axis=1)
+    dataframe["source_label"] = dataframe["source"].map(derive_source_label)
+    dataframe["discovery_mode"] = dataframe["source"].map(derive_discovery_mode)
+    dataframe["has_commercial_website"] = dataframe["website"].apply(has_commercial_website)
+    dataframe["commercial_website"] = dataframe["website"].apply(_display_website)
+    dataframe["commercial_domain"] = dataframe.apply(
+        lambda row: str(row.get("domain") or "").strip() if bool(row.get("has_commercial_website")) else "",
+        axis=1,
+    )
+    dataframe["structured_record_status"] = dataframe["has_commercial_website"].map(
+        lambda value: "Website-backed" if bool(value) else "Structured record without commercial website"
+    )
+    dataframe["review_state"] = dataframe.apply(derive_review_state, axis=1)
 
     return dataframe
 
@@ -256,6 +288,38 @@ def _display_website(value: object) -> str:
     if is_structured_identity(value):
         return ""
     return str(value or "").strip()
+
+
+def has_commercial_website(value: object) -> bool:
+    """Return whether a stored website value is a public commercial website."""
+    return bool(_display_website(value))
+
+
+def derive_source_label(value: object) -> str:
+    """Return a readable discovery source label."""
+    normalized = str(value or "").strip().lower()
+    return SOURCE_LABELS.get(normalized, normalized or "unknown")
+
+
+def derive_discovery_mode(value: object) -> str:
+    """Return a readable discovery mode derived from stored source when possible."""
+    normalized = str(value or "").strip().lower()
+    return DISCOVERY_MODES_BY_SOURCE.get(normalized, normalized or "unknown")
+
+
+def derive_review_state(row: pd.Series) -> str:
+    """Return a human review state without adding a new workflow system."""
+    contact_stage = str(row.get("contact_stage") or "").strip().lower()
+    review_label = str(row.get("review_label") or "").strip().lower()
+    if contact_stage == "discarded":
+        return "Discarded"
+    if review_label == "good":
+        return "Accepted"
+    if review_label == "maybe":
+        return "Maybe"
+    if review_label == "bad":
+        return "Rejected"
+    return "Unreviewed"
 
 
 def as_bool(value: object) -> bool:
@@ -599,14 +663,117 @@ def build_next_action_summary(dataframe: pd.DataFrame) -> tuple[str, str, str]:
     )
 
 
+def filter_review_dataframe(
+    dataframe: pd.DataFrame,
+    *,
+    text_query: str = "",
+    review_label: str = "All",
+    contact_stage: str = "All",
+    outreach_priority: str = "All",
+    operator_type: str = "All",
+    recommended_angle: str = "All",
+    category: str = "All",
+    city: str = "All",
+    status: str = "All",
+    next_action: str = "All",
+    source_query: str = "All",
+    discovery_source: str = "All",
+    website_availability: str = "All",
+    review_state: str = "All",
+    only_real_leads: bool = False,
+    only_unreviewed: bool = False,
+    only_good: bool = False,
+    only_ready_to_contact: bool = False,
+    only_without_manual_notes: bool = False,
+    only_denmark_like: bool = False,
+    only_likely_noise: bool = False,
+    exclude_likely_noise: bool = False,
+    has_source_query: bool = False,
+    has_email: bool = False,
+    has_contact_page: bool = False,
+    only_with_linkedin: bool = False,
+    min_selected: int | None = None,
+) -> pd.DataFrame:
+    """Apply review filters independently from Streamlit widgets."""
+    filtered = dataframe.copy()
+    filtered = filtered[~filtered["contact_stage"].isin(["discarded", "contacted"])]
+
+    normalized_text_query = str(text_query or "").strip().lower()
+    if normalized_text_query:
+        company_names = filtered["company_name"].fillna("").astype(str).str.lower()
+        websites = filtered["commercial_website"].fillna("").astype(str).str.lower()
+        filtered = filtered[company_names.str.contains(normalized_text_query) | websites.str.contains(normalized_text_query)]
+    if category != "All":
+        filtered = filtered[filtered["category"] == category]
+    if status != "All":
+        filtered = filtered[filtered["status"] == status]
+    if contact_stage != "All":
+        filtered = filtered[filtered["contact_stage"] == contact_stage]
+    if next_action != "All":
+        filtered = filtered[filtered["next_action"] == next_action]
+    if city != "All":
+        filtered = filtered[filtered["city"] == city]
+    if source_query != "All":
+        filtered = filtered[filtered["source_query"] == source_query]
+    if discovery_source != "All":
+        filtered = filtered[filtered["source_label"] == discovery_source]
+    if website_availability == "Has commercial website":
+        filtered = filtered[filtered["has_commercial_website"]]
+    elif website_availability == "No commercial website":
+        filtered = filtered[~filtered["has_commercial_website"]]
+    if review_state != "All":
+        filtered = filtered[filtered["review_state"] == review_state]
+    if only_unreviewed:
+        filtered = filtered[filtered["review_state"] == "Unreviewed"]
+    elif review_label != "All":
+        filtered = filtered[filtered["review_label"] == review_label]
+    if outreach_priority != "All":
+        filtered = filtered[filtered["outreach_priority"] == outreach_priority]
+    if operator_type != "All":
+        filtered = filtered[filtered["operator_type"] == operator_type]
+    if recommended_angle != "All":
+        filtered = filtered[filtered["recommended_angle"] == recommended_angle]
+    if only_good:
+        filtered = filtered[filtered["review_label"] == "good"]
+    if only_ready_to_contact:
+        filtered = filtered[filtered["contact_stage"] == "ready_to_contact"]
+    if only_without_manual_notes:
+        filtered = filtered[filtered["manual_notes"].fillna("").astype(str).str.strip() == ""]
+    if only_real_leads:
+        filtered = filtered[filtered["source"].fillna("").astype(str) != "mock_search"]
+    if only_denmark_like:
+        filtered = filtered[filtered["is_denmark"] | filtered["is_copenhagen_like"]]
+    if only_likely_noise:
+        filtered = filtered[filtered["likely_noise"]]
+    if exclude_likely_noise:
+        filtered = filtered[~filtered["likely_noise"]]
+    if has_source_query:
+        filtered = filtered[filtered["source_query"].apply(has_real_source_query)]
+    if has_email:
+        filtered = filtered[filtered["contact_email"].ne("")]
+    if has_contact_page:
+        filtered = filtered[filtered["contact_page"].ne("")]
+    if only_with_linkedin:
+        filtered = filtered[filtered["linkedin_url"].ne("")]
+    if min_selected is not None:
+        filtered = filtered[filtered["lead_score"].fillna(min_selected - 1) >= int(min_selected)]
+    return filtered
+
+
 def apply_filters(dataframe: pd.DataFrame) -> pd.DataFrame:
     """Apply sidebar filters to the dataframe."""
     st.sidebar.subheader("Filters")
-    text_query = st.sidebar.text_input("Search company or website").strip().lower()
+    text_query = st.sidebar.text_input("Search company or commercial website").strip().lower()
+    discovery_source = st.sidebar.selectbox(
+        "Discovery source",
+        ["All"] + sorted(dataframe["source_label"].dropna().astype(str).unique().tolist()),
+    )
+    website_availability = st.sidebar.selectbox("Website availability", WEBSITE_AVAILABILITY_OPTIONS)
+    review_state = st.sidebar.selectbox("Review state", REVIEW_STATE_OPTIONS)
     review_label = st.sidebar.selectbox("Review label", ["All"] + fetch_distinct_values("review_label"))
     contact_stage = st.sidebar.selectbox("Contact stage", get_filter_options("contact_stage"))
     outreach_priority = st.sidebar.selectbox(
-        "Outreach priority",
+        "Qualification priority",
         ["All"] + fetch_distinct_values("outreach_priority"),
     )
     operator_type = st.sidebar.selectbox("Operator type", get_filter_options("operator_type"))
@@ -645,61 +812,36 @@ def apply_filters(dataframe: pd.DataFrame) -> pd.DataFrame:
         has_contact_page = st.checkbox("Only leads with contact page")
         only_with_linkedin = st.checkbox("Only leads with LinkedIn")
 
-    filtered = dataframe.copy()
-    filtered = filtered[~filtered["contact_stage"].isin(["discarded", "contacted"])]
-
-    if text_query:
-        company_names = filtered["company_name"].fillna("").astype(str).str.lower()
-        websites = filtered["website"].fillna("").astype(str).str.lower()
-        filtered = filtered[company_names.str.contains(text_query) | websites.str.contains(text_query)]
-    if category != "All":
-        filtered = filtered[filtered["category"] == category]
-    if status != "All":
-        filtered = filtered[filtered["status"] == status]
-    if contact_stage != "All":
-        filtered = filtered[filtered["contact_stage"] == contact_stage]
-    if next_action != "All":
-        filtered = filtered[filtered["next_action"] == next_action]
-    if city != "All":
-        filtered = filtered[filtered["city"] == city]
-    if source_query != "All":
-        filtered = filtered[filtered["source_query"] == source_query]
-    if only_unreviewed:
-        filtered = filtered[filtered["review_label"].fillna("").astype(str).str.strip() == ""]
-    elif review_label != "All":
-        filtered = filtered[filtered["review_label"] == review_label]
-    if outreach_priority != "All":
-        filtered = filtered[filtered["outreach_priority"] == outreach_priority]
-    if operator_type != "All":
-        filtered = filtered[filtered["operator_type"] == operator_type]
-    if recommended_angle != "All":
-        filtered = filtered[filtered["recommended_angle"] == recommended_angle]
-    if only_good:
-        filtered = filtered[filtered["review_label"] == "good"]
-    if only_ready_to_contact:
-        filtered = filtered[filtered["contact_stage"] == "ready_to_contact"]
-    if only_without_manual_notes:
-        filtered = filtered[filtered["manual_notes"].fillna("").astype(str).str.strip() == ""]
-    if only_real_leads:
-        filtered = filtered[filtered["source"].fillna("").astype(str) != "mock_search"]
-    if only_denmark_like:
-        filtered = filtered[filtered["is_denmark"] | filtered["is_copenhagen_like"]]
-    if only_likely_noise:
-        filtered = filtered[filtered["likely_noise"]]
-    if exclude_likely_noise:
-        filtered = filtered[~filtered["likely_noise"]]
-    if has_source_query:
-        filtered = filtered[filtered["source_query"].apply(has_real_source_query)]
-    if has_email:
-        filtered = filtered[filtered["contact_email"].ne("")]
-    if has_contact_page:
-        filtered = filtered[filtered["contact_page"].ne("")]
-    if only_with_linkedin:
-        filtered = filtered[filtered["linkedin_url"].ne("")]
-    if min_selected is not None:
-        filtered = filtered[filtered["lead_score"].fillna(min_selected - 1) >= int(min_selected)]
-
-    return filtered
+    return filter_review_dataframe(
+        dataframe,
+        text_query=text_query,
+        review_label=review_label,
+        contact_stage=contact_stage,
+        outreach_priority=outreach_priority,
+        operator_type=operator_type,
+        recommended_angle=recommended_angle,
+        category=category,
+        city=city,
+        status=status,
+        next_action=next_action,
+        source_query=source_query,
+        discovery_source=discovery_source,
+        website_availability=website_availability,
+        review_state=review_state,
+        only_real_leads=only_real_leads,
+        only_unreviewed=only_unreviewed,
+        only_good=only_good,
+        only_ready_to_contact=only_ready_to_contact,
+        only_without_manual_notes=only_without_manual_notes,
+        only_denmark_like=only_denmark_like,
+        only_likely_noise=only_likely_noise,
+        exclude_likely_noise=exclude_likely_noise,
+        has_source_query=has_source_query,
+        has_email=has_email,
+        has_contact_page=has_contact_page,
+        only_with_linkedin=only_with_linkedin,
+        min_selected=min_selected,
+    )
 
 
 def apply_domain_outreach_exclusion(
@@ -716,6 +858,24 @@ def apply_domain_outreach_exclusion(
         domains = filtered["domain"].fillna("").astype(str).map(_normalize_domain_key)
         filtered = filtered[~domains.isin(exhausted)]
     return filtered
+
+
+def build_dashboard_run_kwargs(
+    *,
+    search_mode: str,
+    dry_run: bool,
+    structured_result_limit: int | None = None,
+    structured_result_offset: int = 0,
+    structured_bbox: tuple[float, float, float, float] = DEFAULT_EXAMPLE_BBOX,
+) -> dict[str, object]:
+    """Return safe hunter kwargs for dashboard-triggered discovery."""
+    run_kwargs: dict[str, object] = {"dry_run": bool(dry_run)}
+    if search_mode == "osm":
+        if structured_result_limit is not None:
+            run_kwargs["candidate_limit"] = int(structured_result_limit)
+        run_kwargs["candidate_offset"] = int(structured_result_offset)
+        run_kwargs["structured_bbox"] = structured_bbox
+    return run_kwargs
 
 
 def is_actionable_lead(dataframe: pd.DataFrame) -> pd.Series:
@@ -1074,7 +1234,7 @@ def render_outreach_history(selected_row: pd.Series | None) -> None:
         return
 
     events = fetch_outreach_events(int(selected_row["id"]), limit=12)
-    st.markdown("**Outreach history**")
+    st.markdown("**Recorded workflow events**")
     if not events:
         st.info("No outreach events have been recorded for this lead yet.")
         return
@@ -1089,34 +1249,73 @@ def render_outreach_history(selected_row: pd.Series | None) -> None:
 
 def render_controls() -> None:
     """Render dashboard actions for running and maintaining the local database."""
-    st.subheader("Operations")
-    render_guidance("Run the hunter when you want a fresh batch, refresh when the data already changed, and use deduplication only when historical duplicates need cleanup.")
+    st.subheader("Discovery controls")
+    render_guidance("Run discovery when you need new candidates. Keep dry run enabled when you want to inspect results without changing the saved database.")
     selected_mode = st.selectbox(
-        "Search mode",
+        "Discovery mode",
         SEARCH_MODE_OPTIONS,
         index=SEARCH_MODE_OPTIONS.index(st.session_state.get("search_mode", "auto")),
-        help="Use Brave when configured, DDGS for free local testing, or mock for deterministic runs.",
+        help="Use Brave or DDGS for web discovery, mock for deterministic demos, and OSM for structured physical-business discovery.",
     )
     st.session_state["search_mode"] = selected_mode
+    dry_run = st.checkbox(
+        "Dry run",
+        value=bool(st.session_state.get("dashboard_dry_run", True)),
+        help="Discovery and qualification still run, but database changes are kept in an isolated in-memory clone.",
+    )
+    st.session_state["dashboard_dry_run"] = dry_run
+
+    structured_result_limit: int | None = None
+    structured_result_offset = 0
+    if selected_mode == "osm":
+        with st.container(border=True):
+            st.caption("Structured-source controls")
+            structured_result_limit = int(
+                st.number_input(
+                    "Structured result limit",
+                    min_value=1,
+                    value=int(st.session_state.get("dashboard_structured_result_limit", 25)),
+                    step=1,
+                )
+            )
+            structured_result_offset = int(
+                st.number_input(
+                    "Structured result offset",
+                    min_value=0,
+                    value=int(st.session_state.get("dashboard_structured_result_offset", 0)),
+                    step=1,
+                )
+            )
+            st.session_state["dashboard_structured_result_limit"] = structured_result_limit
+            st.session_state["dashboard_structured_result_offset"] = structured_result_offset
+
+    run_kwargs = build_dashboard_run_kwargs(
+        search_mode=selected_mode,
+        dry_run=dry_run,
+        structured_result_limit=structured_result_limit,
+        structured_result_offset=structured_result_offset,
+    )
     column_run, column_dedup, column_audit, column_refresh = st.columns(4)
 
-    if column_run.button("Run lead hunter", type="primary", use_container_width=True):
+    if column_run.button("Run discovery", type="primary", width="stretch"):
         with st.spinner("Running lead hunter..."):
-            st.session_state["last_hunter_summary"] = run_hunter_now(selected_mode)
+            st.session_state["last_hunter_summary"] = run_hunter_now(selected_mode, run_kwargs=run_kwargs)
         st.rerun()
 
-    if column_dedup.button("Deduplicate database", use_container_width=True):
+    if column_dedup.button("Deduplicate database", width="stretch"):
         with st.spinner("Cleaning historical duplicates..."):
             st.session_state["last_dedup_summary"] = run_deduplication()
         st.rerun()
 
-    if column_audit.button("Audit domain duplicates", use_container_width=True):
+    if column_audit.button("Audit domain duplicates", width="stretch"):
         with st.spinner("Analyzing domain duplicates..."):
             st.session_state["last_domain_audit"] = run_domain_audit()
         st.rerun()
 
-    if column_refresh.button("Refresh leads", use_container_width=True):
+    if column_refresh.button("Refresh leads", width="stretch"):
         st.rerun()
+
+
 def render_last_run_summary() -> None:
     """Render the latest hunter, deduplication, and audit summaries."""
     hunter_summary = st.session_state.get("last_hunter_summary")
@@ -1135,7 +1334,8 @@ def render_last_run_summary() -> None:
                 [
                     f"- timestamp: {hunter_summary['timestamp']}",
                     f"- run id: {hunter_summary['run_id']}",
-                    f"- search mode: {hunter_summary['search_mode']}",
+                    f"- discovery mode: {hunter_summary['search_mode']}",
+                    f"- dry run: {'yes' if hunter_summary.get('dry_run') else 'no'}",
                     f"- processed results: {hunter_summary['processed_results']}",
                     f"- inserted leads: {hunter_summary['inserted_leads']}",
                     f"- updated leads: {hunter_summary['updated_leads']}",
@@ -1180,8 +1380,8 @@ def render_lead_details(dataframe: pd.DataFrame) -> pd.Series | None:
     if dataframe.empty:
         return None
 
-    st.subheader("Lead Review")
-    render_guidance("Use this area for one lead at a time. Check fit first, then use the quick actions before opening deeper context.")
+    st.subheader("Review candidate")
+    render_guidance("Use this area to inspect one candidate at a time, confirm it is a valid business, then accept or reject it before any downstream workflow.")
     if st.session_state.pop(RESET_SELECTED_LEAD_KEY, False):
         st.session_state.pop("selected_lead_id", None)
     lead_ids = [int(lead_id) for lead_id in dataframe["id"].tolist()]
@@ -1229,7 +1429,14 @@ def render_lead_details(dataframe: pd.DataFrame) -> pd.Series | None:
     address = str(selected_row.get("address") or "").strip()
     maps_url = str(selected_row.get("maps_url") or "").strip()
     contact_page = str(selected_row.get("contact_page") or "").strip()
-    contact_column, identity_column, enrichment_column = st.columns([1.15, 1.1, 1.4])
+    source_label = str(selected_row.get("source_label") or derive_source_label(selected_row.get("source")) or "unknown")
+    discovery_mode = str(selected_row.get("discovery_mode") or derive_discovery_mode(selected_row.get("source")) or "unknown")
+    commercial_domain = str(selected_row.get("commercial_domain") or "").strip()
+    structured_status = str(selected_row.get("structured_record_status") or "").strip()
+    lead_score = selected_row.get("lead_score")
+    lead_score_label = str(int(lead_score)) if pd.notna(lead_score) else "unknown"
+    review_state = str(selected_row.get("review_state") or derive_review_state(selected_row) or "Unreviewed")
+    contact_column, identity_column, enrichment_column = st.columns([1.15, 1.15, 1.4])
     contact_column.markdown("**Contact**")
     contact_column.markdown(
         f"**Email:** [{contact_email}](mailto:{contact_email})" if contact_email else "**Email:** not found"
@@ -1249,15 +1456,25 @@ def render_lead_details(dataframe: pd.DataFrame) -> pd.Series | None:
         f"**LinkedIn:** [{linkedin_url}]({linkedin_url})" if linkedin_url else "**LinkedIn:** not found"
     )
 
-    identity_column.markdown("**Identity**")
+    identity_column.markdown("**Discovery**")
     identity_column.markdown(f"**Company:** {selected_row['company_name']}")
-    public_website = _display_website(selected_row.get("website"))
-    identity_column.markdown(f"**Domain:** {selected_row.get('domain') or 'unknown'}")
+    public_website = str(selected_row.get("commercial_website") or _display_website(selected_row.get("website")) or "").strip()
+    identity_column.markdown(f"**Source:** {source_label}")
+    identity_column.markdown(f"**Mode:** {discovery_mode}")
+    identity_column.markdown(f"**Category:** {selected_row.get('category') or 'unknown'}")
+    identity_column.markdown(f"**Record type:** {structured_status or 'unknown'}")
     identity_column.markdown(
-        f"**Website:** [{public_website}]({public_website})" if public_website else "**Website:** not available"
+        f"**Commercial website:** [{public_website}]({public_website})"
+        if public_website
+        else "**Commercial website:** not available"
+    )
+    identity_column.markdown(
+        f"**Commercial domain:** {commercial_domain}" if commercial_domain else "**Commercial domain:** not available"
     )
 
-    enrichment_column.markdown("**Enrichment**")
+    enrichment_column.markdown("**Qualification**")
+    enrichment_column.markdown(f"**Review state:** {review_state}")
+    enrichment_column.markdown(f"**Lead score:** {lead_score_label}")
     enrichment_column.markdown(f"**Operator type:** {selected_row.get('operator_type') or 'unknown'}")
     enrichment_column.markdown(
         f"**Contactability status:** {selected_row.get('contactability_status') or 'unknown'}"
@@ -1267,17 +1484,39 @@ def render_lead_details(dataframe: pd.DataFrame) -> pd.Series | None:
     )
     enrichment_column.markdown(f"**Fit reason:** {selected_row.get('fit_reason') or 'unknown'}")
     enrichment_column.markdown(
-        f"**Website summary:** {selected_row.get('business_summary') or 'not available'}"
+        f"**Business summary:** {selected_row.get('business_summary') or 'not available'}"
     )
     enrichment_column.markdown(
-        f"**Website evidence:** {selected_row.get('offered_services_text') or 'not available'}"
+        f"**Qualification evidence:** {selected_row.get('offered_services_text') or 'not available'}"
     )
 
     st.markdown("---")
-    render_suggested_outreach_context(selected_row)
+    action_col1, action_col2, action_col3 = st.columns(3)
+    action_col1.button(
+        "Accept",
+        type="primary",
+        key=f"accept_lead_{int(selected_row['id'])}",
+        width="stretch",
+        on_click=_save_review_label,
+        args=(int(selected_row["id"]), "good"),
+    )
+    action_col2.button(
+        "Needs review",
+        key=f"maybe_lead_{int(selected_row['id'])}",
+        width="stretch",
+        on_click=_save_review_label,
+        args=(int(selected_row["id"]), "maybe"),
+    )
+    action_col3.button(
+        "Reject",
+        key=f"reject_lead_{int(selected_row['id'])}",
+        width="stretch",
+        on_click=_save_review_label,
+        args=(int(selected_row["id"]), "bad"),
+    )
 
     st.markdown("---")
-    st.markdown("**Record outreach (recommended)**")
+    st.markdown("**Record downstream workflow event (optional)**")
     lead_id = int(selected_row["id"])
     current_channel_for_contact = str(selected_row.get("outreach_channel") or "").strip().lower()
     default_channel = (
@@ -1299,7 +1538,7 @@ def render_lead_details(dataframe: pd.DataFrame) -> pd.Series | None:
         height=100,
         help="Paste the real message sent. Optional but recommended.",
     )
-    if st.button("Mark as contacted", type="primary", key=f"mark_contacted_{lead_id}", width="stretch"):
+    if st.button("Record contacted event", key=f"mark_contacted_{lead_id}", width="stretch"):
         message = str(message_sent or "").strip()
         if not message:
             st.error("Message cannot be empty.")
@@ -1334,8 +1573,8 @@ def render_lead_details(dataframe: pd.DataFrame) -> pd.Series | None:
             st.error("Outreach not recorded (duplicate or invalid).")
 
     st.markdown("---")
-    st.markdown("**Discard lead**")
-    st.caption("Move this lead to discarded state. It will be removed from the main queue.")
+    st.markdown("**Reject or discard**")
+    st.caption("Remove this lead from the active review queue when it is not a valid or useful business record.")
     discard_col1, discard_col2 = st.columns([1, 1])
     discard_reason = discard_col1.selectbox(
         "Reason for discarding",
@@ -1369,7 +1608,8 @@ def render_lead_details(dataframe: pd.DataFrame) -> pd.Series | None:
 
     with st.expander("More lead context", expanded=False):
         context_left, context_right = st.columns(2)
-        context_left.markdown(f"**Source:** {selected_row.get('source') or 'unknown'}")
+        context_left.markdown(f"**Source:** {source_label}")
+        context_left.markdown(f"**Discovery mode:** {discovery_mode}")
         context_left.markdown(f"**Source query:** {selected_row.get('source_query') or 'unknown'}")
         context_left.markdown(f"**First source query:** {selected_row.get('first_source_query') or 'unknown'}")
         context_left.markdown(f"**Last source query:** {selected_row.get('last_source_query') or 'unknown'}")
@@ -1396,6 +1636,12 @@ def render_lead_details(dataframe: pd.DataFrame) -> pd.Series | None:
             height=150,
             disabled=True,
         )
+        if is_structured_identity(selected_row.get("website")):
+            st.caption("Structured identity is stored internally for dedupe/audit and intentionally hidden from the main review surface.")
+
+    with st.expander("Optional downstream drafting", expanded=False):
+        st.caption("This is optional. The primary workflow in this dashboard is discovery review and human acceptance or rejection.")
+        render_suggested_outreach_context(selected_row)
     return selected_row
 
 
@@ -1614,11 +1860,10 @@ def render_table(dataframe: pd.DataFrame) -> None:
 
 def render_queue_panel(filtered: pd.DataFrame) -> None:
     """Render the lead queue panel."""
-    st.subheader("Lead Queue")
+    st.subheader("Review queue")
     st.caption(f"{len(filtered)} leads match the current filters.")
     render_guidance(
-        "Use this queue for weekly review before spending time on deeper analytics. "
-        "The default sort already pushes the most actionable leads upward."
+        "Use this queue for human review. The default sort pushes the strongest candidates upward, but no lead is accepted automatically."
     )
     render_table(filtered)
 
@@ -1631,7 +1876,7 @@ def render_review_panel(filtered: pd.DataFrame) -> pd.Series | None:
 def render_analysis_sections(filtered: pd.DataFrame) -> None:
     """Render secondary analysis and history below the main work queue."""
     with st.expander("Analysis and Search Intelligence", expanded=False):
-        st.caption("These sections support weekly decisions, but they are secondary to the work queue above.")
+        st.caption("These sections support review and discovery decisions, but they are secondary to the queue above.")
         render_guidance(
             "Use these sections after the queue is under control. They help you judge discovery quality, "
             "not replace lead-by-lead review."
@@ -1659,7 +1904,7 @@ def render_discarded_archive(dataframe: pd.DataFrame) -> None:
     archive_expanded = bool(st.session_state.get(DISCARDED_ARCHIVE_OPEN_KEY, False))
     with st.expander("Discarded leads archive", expanded=archive_expanded):
         st.caption(
-            "These leads are hidden from the execution queue and are shown here only for audit, correction, or restore."
+            "These leads are hidden from the review queue and are shown here only for audit, correction, or restore."
         )
 
         discarded = dataframe[dataframe["contact_stage"].fillna("").astype(str) == "discarded"].copy()
@@ -1758,7 +2003,7 @@ def render_discarded_archive(dataframe: pd.DataFrame) -> None:
 
 def main() -> None:
     """Run the Streamlit dashboard."""
-    st.set_page_config(page_title="Example Services Lead Dashboard", layout="wide")
+    st.set_page_config(page_title="Discovery review dashboard", layout="wide")
 
     if not DEFAULT_DB_PATH.exists():
         st.warning(
@@ -1792,10 +2037,13 @@ def main() -> None:
     _render_flash_messages()
     render_metrics(dataframe)
     
+    st.title("Discovery review dashboard")
+    st.caption("Discover, review, accept or reject, then export or record downstream workflow events.")
+
     render_queue_panel(actionable_filtered)
 
     with st.expander("Show leads without contact (needs enrichment)", expanded=False):
-        st.caption(f"{len(needs_enrichment_filtered)} leads need enrichment before outreach.")
+        st.caption(f"{len(needs_enrichment_filtered)} leads look valid but still need more contact or website evidence.")
         render_table(needs_enrichment_filtered)
     
     st.markdown("---")

@@ -319,8 +319,8 @@ def test_normal_osm_run_persists_no_website_candidate_with_blank_public_website_
             "last_run_id": 1,
         }
     )
-    assert exported["website"] == ""
-    assert exported["domain"] == ""
+    assert exported["commercial_website"] == ""
+    assert exported["commercial_domain"] == ""
     connection.close()
 
 

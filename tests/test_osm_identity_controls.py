@@ -79,5 +79,5 @@ def test_dashboard_and_export_blank_public_website_for_structured_identity() -> 
     )
 
     assert dataframe.iloc[0]["domain"] == ""
-    assert exported["website"] == ""
-    assert exported["domain"] == ""
+    assert exported["commercial_website"] == ""
+    assert exported["commercial_domain"] == ""
