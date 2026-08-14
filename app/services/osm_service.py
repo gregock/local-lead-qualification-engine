@@ -551,11 +551,23 @@ def _osm_ref(element: dict[str, Any]) -> str:
 
 
 def _build_snippet(tags: dict[str, Any], *, family: str) -> str:
+    context_by_family = {
+        "hospitality": "hospitality operator with recurring guest operations",
+        "fitness": "physical-space operator with recurring member operations",
+        "healthcare": "healthcare operator with recurring appointments and facility operations",
+        "education": "education operator with recurring classes and site operations",
+        "venue": "venue operator with recurring guest and event operations",
+        "workspace": "managed workspace operator with recurring member operations",
+        "home_showroom": "physical showroom operator with recurring site operations",
+        "retail": "physical retail operator with recurring customer-facing operations",
+        "structured_business": "physical-business operator with recurring site operations",
+    }
     summary = _tag_summary(tags)
     detail = ", ".join(f"{key}={value}" for key, value in summary.items())
+    context = context_by_family.get(family, context_by_family["structured_business"])
     if detail:
-        return f"OpenStreetMap structured business: {family}; {detail}"
-    return f"OpenStreetMap structured business: {family}"
+        return f"OpenStreetMap structured business: {family}; {context}; {detail}"
+    return f"OpenStreetMap structured business: {family}; {context}"
 
 
 def _category_family(tags: dict[str, Any]) -> str:
