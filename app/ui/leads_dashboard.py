@@ -46,6 +46,7 @@ from app.db.database import (
     update_review_label,
     update_lead_status,
     _normalize_domain_key,
+    is_structured_identity,
 )
 from app.services.outreach_service import generate_email_draft, generate_linkedin_draft
 from app.services.search_service import SEARCH_MODE_OPTIONS
@@ -245,7 +246,16 @@ def prepare_dataframe(leads: list[dict[str, object]]) -> pd.DataFrame:
 
 def derive_domain(website: object) -> str:
     """Return a readable domain derived from the website URL."""
+    if is_structured_identity(website):
+        return ""
     return _normalize_domain_key(website)
+
+
+def _display_website(value: object) -> str:
+    """Return the public website string for UI display."""
+    if is_structured_identity(value):
+        return ""
+    return str(value or "").strip()
 
 
 def as_bool(value: object) -> bool:
@@ -1241,8 +1251,11 @@ def render_lead_details(dataframe: pd.DataFrame) -> pd.Series | None:
 
     identity_column.markdown("**Identity**")
     identity_column.markdown(f"**Company:** {selected_row['company_name']}")
+    public_website = _display_website(selected_row.get("website"))
     identity_column.markdown(f"**Domain:** {selected_row.get('domain') or 'unknown'}")
-    identity_column.markdown(f"**Website:** [{selected_row['website']}]({selected_row['website']})")
+    identity_column.markdown(
+        f"**Website:** [{public_website}]({public_website})" if public_website else "**Website:** not available"
+    )
 
     enrichment_column.markdown("**Enrichment**")
     enrichment_column.markdown(f"**Operator type:** {selected_row.get('operator_type') or 'unknown'}")
@@ -1336,7 +1349,8 @@ def render_lead_details(dataframe: pd.DataFrame) -> pd.Series | None:
             st.rerun()
 
     action_links = st.columns(3)
-    action_links[0].link_button("Open website", str(selected_row["website"]), width="stretch")
+    if public_website:
+        action_links[0].link_button("Open website", public_website, width="stretch")
     if contact_page:
         action_links[1].link_button("Open contact page", contact_page, width="stretch")
     if linkedin_url:
@@ -1702,8 +1716,8 @@ def render_discarded_archive(dataframe: pd.DataFrame) -> None:
         identity_col, reason_col = st.columns([1.2, 1])
         identity_col.markdown(f"**Company:** {selected_archived['company_name']}")
         identity_col.markdown(f"**Source:** {selected_archived.get('source') or 'unknown'}")
-        website = str(selected_archived.get("website") or "").strip()
-        identity_col.markdown(f"**Website:** [{website}]({website})" if website else "**Website:** unknown")
+        website = _display_website(selected_archived.get("website"))
+        identity_col.markdown(f"**Website:** [{website}]({website})" if website else "**Website:** not available")
         reason_col.markdown(
             f"**Current discard reason:** {selected_archived.get('discard_reason') or 'not set'}"
         )

@@ -7,7 +7,8 @@ import pytest
 
 from app.agents import lead_hunter
 from app.agents.lead_hunter import LeadHunter
-from app.db.database import count_leads, get_connection, init_db
+from app.db.database import build_structured_identity, count_leads, get_connection, init_db
+from app.services.dashboard_export import _normalize_top_lead
 from scripts.run_hunter import open_hunter_connection
 
 
@@ -248,4 +249,126 @@ def test_normal_osm_run_persists_valid_synthetic_website_backed_lead(monkeypatch
     assert stored["website"] == "https://example-workspace.test"
     assert stored["source"] == "openstreetmap"
     assert stored["source_query"] == "osm:office=coworking"
+    connection.close()
+
+
+def test_normal_osm_run_persists_no_website_candidate_with_blank_public_website_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connection = _memory_connection()
+    identity = build_structured_identity("openstreetmap", "node/501")
+
+    summary = {
+        "mode_used": "osm",
+        "stats": {"available_results": 1, "normalized_results": 1},
+        "results": [
+            {
+                "title": "No Website Workspace",
+                "candidate_name": "No Website Workspace",
+                "url": identity,
+                "candidate_url": identity,
+                "snippet": "OpenStreetMap structured business: workspace; coworking operator with member workspace facilities",
+                "source": "openstreetmap",
+                "discovery_mode": "osm",
+                "query": "osm:office=coworking",
+                "source_query": "osm:office=coworking",
+                "category": "coworking",
+                "city": "Copenhagen",
+                "phone": "+45 12 34 56 78",
+                "address": "Examplegade 8, 2100 Copenhagen",
+                "postal_code": "2100",
+                "maps_url": "https://www.openstreetmap.org/?mlat=55.67&mlon=12.56#map=19/55.67/12.56",
+                "source_metadata": {
+                    "osm_ref": "node/501",
+                    "category_family": "workspace",
+                    "tag_summary": {"office": "coworking"},
+                    "has_commercial_website": False,
+                    "commercial_website": "",
+                },
+            }
+        ],
+    }
+
+    monkeypatch.setattr(lead_hunter, "search_osm_businesses", lambda **kwargs: summary)
+    stored_summary = LeadHunter(connection).run(search_mode="osm")
+    stored = connection.execute(
+        "SELECT company_name, website, domain, source, source_query FROM leads ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+
+    assert stored_summary["inserted_leads"] == 1
+    assert stored is not None
+    assert stored["website"] == identity
+    assert stored["domain"] == ""
+    assert stored["source"] == "openstreetmap"
+    assert stored["source_query"] == "osm:office=coworking"
+
+    exported = _normalize_top_lead(
+        dict(stored)
+        | {
+            "category": "coworking",
+            "city": "Copenhagen",
+            "status": "new",
+            "likely_noise": 0,
+            "review_label": "",
+            "contact_stage": "new",
+            "outreach_priority": "low",
+            "lead_score": 4,
+            "score": None,
+            "last_seen_at": "",
+            "created_at": "",
+            "last_run_id": 1,
+        }
+    )
+    assert exported["website"] == ""
+    assert exported["domain"] == ""
+    connection.close()
+
+
+def test_repeated_same_no_website_osm_candidate_dedupes_by_structured_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    connection = _memory_connection()
+    identity = build_structured_identity("openstreetmap", "node/777")
+
+    monkeypatch.setattr(
+        lead_hunter,
+        "search_osm_businesses",
+        lambda **kwargs: {
+            "mode_used": "osm",
+            "stats": {"available_results": 1, "normalized_results": 1},
+            "results": [
+                {
+                    "title": "Identity Workspace",
+                    "candidate_name": "Identity Workspace",
+                    "url": identity,
+                    "candidate_url": identity,
+                    "snippet": "OpenStreetMap structured business: workspace; coworking operator with member workspace facilities",
+                    "source": "openstreetmap",
+                    "discovery_mode": "osm",
+                    "query": "osm:office=coworking",
+                    "source_query": "osm:office=coworking",
+                    "category": "coworking",
+                    "city": "Copenhagen",
+                    "phone": "+45 12 34 56 78",
+                    "address": "Examplegade 8, 2100 Copenhagen",
+                    "postal_code": "2100",
+                    "maps_url": "https://www.openstreetmap.org/?mlat=55.67&mlon=12.56#map=19/55.67/12.56",
+                    "source_metadata": {
+                        "osm_ref": "node/777",
+                        "category_family": "workspace",
+                        "tag_summary": {"office": "coworking"},
+                        "has_commercial_website": False,
+                        "commercial_website": "",
+                    },
+                }
+            ],
+        },
+    )
+
+    first = LeadHunter(connection).run(search_mode="osm")
+    second = LeadHunter(connection).run(search_mode="osm")
+    lead_count = connection.execute("SELECT COUNT(*) AS total FROM leads").fetchone()["total"]
+
+    assert first["inserted_leads"] == 1
+    assert second["inserted_leads"] == 0
+    assert second["duplicate_existing"] + second["updated_leads"] == 1
+    assert lead_count == 1
     connection.close()

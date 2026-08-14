@@ -17,6 +17,7 @@ from app.services.osm_service import (
     normalize_osm_payload,
     search_osm_businesses,
 )
+from app.db.database import build_structured_identity
 
 
 @pytest.mark.parametrize(
@@ -122,6 +123,61 @@ def test_normalize_osm_payload_deduplicates_by_domain() -> None:
     assert len(results) == 1
     assert stats["duplicate_domains"] == 1
     assert stats["available_results"] == 1
+
+
+def test_normalize_osm_element_supports_no_website_business_with_stable_identity() -> None:
+    result = normalize_osm_element(
+        {
+            "type": "node",
+            "id": 456,
+            "lat": 55.6761,
+            "lon": 12.5683,
+            "tags": {
+                "name": "Structured Studio",
+                "office": "coworking",
+                "phone": "+45 12 34 56 78",
+                "addr:street": "Examplegade",
+                "addr:housenumber": "4",
+                "addr:postcode": "2100",
+                "addr:city": "Copenhagen",
+            },
+        },
+        city="Copenhagen",
+    )
+
+    assert result is not None
+    assert result["candidate_url"] == build_structured_identity("openstreetmap", "node/456")
+    assert result["source_metadata"]["commercial_website"] == ""
+    assert result["source_metadata"]["has_commercial_website"] is False
+    assert result["maps_url"].startswith("https://www.openstreetmap.org/")
+
+
+def test_normalize_osm_payload_deduplicates_repeated_no_website_osm_identity() -> None:
+    payload = {
+        "elements": [
+            {
+                "type": "node",
+                "id": 77,
+                "lat": 55.67,
+                "lon": 12.56,
+                "tags": {"name": "Identity One", "office": "coworking"},
+            },
+            {
+                "type": "node",
+                "id": 77,
+                "lat": 55.67,
+                "lon": 12.56,
+                "tags": {"name": "Identity One Duplicate", "office": "coworking"},
+            },
+        ]
+    }
+
+    results, stats = normalize_osm_payload(payload, city="Copenhagen")
+
+    assert len(results) == 1
+    assert results[0]["candidate_url"] == build_structured_identity("openstreetmap", "node/77")
+    assert stats["without_website"] == 2
+    assert stats["duplicate_domains"] == 1
 
 
 def test_normalize_osm_payload_supports_stable_batches_and_category_filter() -> None:

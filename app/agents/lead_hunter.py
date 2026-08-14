@@ -17,6 +17,7 @@ from app.db.database import (
     insert_or_update_lead,
     update_search_result_outcome,
     _normalize_domain_key,
+    is_structured_identity,
 )
 from app.services.extract_service import extract_lead
 from app.services.osm_service import OSMUnavailableError, search_osm_businesses
@@ -597,6 +598,8 @@ def is_content_page(url: str) -> bool:
 
 def _normalize_to_root_website(url: str) -> str | None:
     """Return normalized root homepage URL or None when URL cannot be parsed."""
+    if is_structured_identity(url):
+        return str(url).strip().lower()
     parsed = _parse_url(url)
     if not parsed:
         return None
@@ -1360,6 +1363,8 @@ def _blocked_insert_reason(lead: dict[str, Any]) -> str | None:
     """Return explicit reason when a lead should not be inserted into the DB."""
     website = str(lead.get("website") or "").strip().lower()
     if not website:
+        return None
+    if is_structured_identity(website):
         return None
 
     if is_blocked_url(website):

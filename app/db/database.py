@@ -2206,6 +2206,8 @@ def _ensure_indexes(connection: sqlite3.Connection) -> None:
 def _normalize_website(website: str) -> str:
     """Normalize a website string for lookup and persistence."""
     cleaned = _unwrap_redirect_url(str(website).strip())
+    if is_structured_identity(cleaned):
+        return cleaned.lower()
     parsed = urlparse(cleaned)
     if not parsed.scheme:
         parsed = urlparse(f"https://{cleaned.lstrip('/')}")
@@ -2235,6 +2237,23 @@ def _normalize_website(website: str) -> str:
     normalized_query = urlencode(query_items, doseq=True)
 
     return urlunparse(("https", hostname, normalized_path, "", normalized_query, ""))
+
+
+STRUCTURED_IDENTITY_PREFIX = "structured://"
+
+
+def build_structured_identity(source: str, reference: str) -> str:
+    """Return a stable internal identity for structured no-website records."""
+    normalized_source = str(source or "").strip().lower()
+    normalized_reference = str(reference or "").strip().lower().lstrip("/")
+    if not normalized_source or not normalized_reference:
+        raise ValueError("Structured identity requires source and reference")
+    return f"{STRUCTURED_IDENTITY_PREFIX}{normalized_source}/{normalized_reference}"
+
+
+def is_structured_identity(value: Any) -> bool:
+    """Return whether the value is an internal structured identity, not a public website."""
+    return str(value or "").strip().lower().startswith(STRUCTURED_IDENTITY_PREFIX)
 
 
 def _unwrap_redirect_url(raw_value: str) -> str:
@@ -2830,6 +2849,8 @@ def _normalize_domain_key(value: Any) -> str:
 
     text = str(value).strip().lower()
     if not text:
+        return ""
+    if is_structured_identity(text):
         return ""
 
     parsed = urlparse(text if "://" in text else f"https://{text.lstrip('/')}")

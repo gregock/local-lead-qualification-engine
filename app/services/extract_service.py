@@ -20,6 +20,8 @@ try:
 except ImportError:  # pragma: no cover - keeps the local script runnable
     BeautifulSoup = None
 
+from app.db.database import is_structured_identity
+
 
 REQUEST_TIMEOUT = 10
 MAX_HTML_BYTES = 1_000_000
@@ -303,6 +305,8 @@ def extract_lead(
     website_candidate = normalized_url or normalized_result.get("url")
     if not website_candidate:
         raise ValueError("extract_lead requires a website URL from either `url` or result['url']")
+    if normalized_result is not None and _is_structured_no_website_result(normalized_result, website_candidate):
+        return _extract_structured_no_website_lead(normalized_result, category=category, city=city)
 
     website_seed = _normalize_url(website_candidate)
     geo_normalization_note: str | None = None
@@ -454,6 +458,120 @@ def extract_lead(
         "is_denmark": int(is_denmark),
         "is_copenhagen_like": int(is_copenhagen_like),
         "likely_noise": int(likely_noise),
+        "enrichment": enrichment,
+    }
+
+
+def _is_structured_no_website_result(result: dict[str, Any], website_candidate: str) -> bool:
+    source_metadata = result.get("source_metadata") if isinstance(result.get("source_metadata"), dict) else {}
+    has_commercial_website = bool(source_metadata.get("has_commercial_website"))
+    return is_structured_identity(website_candidate) and not has_commercial_website
+
+
+def _extract_structured_no_website_lead(
+    result: dict[str, Any],
+    *,
+    category: str | None,
+    city: str,
+) -> dict[str, Any]:
+    """Return a deterministic lead without fetching a commercial website."""
+    source_metadata = result.get("source_metadata") if isinstance(result.get("source_metadata"), dict) else {}
+    website = str(result.get("url") or result.get("candidate_url") or "").strip().lower()
+    company_name = (
+        str(result.get("candidate_name") or result.get("title") or "").strip()
+        or str(source_metadata.get("osm_ref") or "Structured business").strip()
+    )
+    source_query = _normalize_source_query(result.get("source_query") or result.get("query"))
+    category_value = category or result.get("category") or "unknown"
+    city_value = str(result.get("city") or city).strip() or city
+    source_value = str(result.get("source") or "manual").strip() or "manual"
+    phone = _normalize_optional_text(result.get("phone") or source_metadata.get("phone"))
+    address = _normalize_optional_text(result.get("address") or source_metadata.get("address"))
+    postal_code = _normalize_optional_text(result.get("postal_code") or source_metadata.get("postal_code"))
+    maps_url = _normalize_optional_text(result.get("maps_url") or source_metadata.get("maps_url"))
+    snippet = _normalize_optional_text(result.get("snippet") or result.get("description"))
+    tag_summary = source_metadata.get("tag_summary") if isinstance(source_metadata.get("tag_summary"), dict) else {}
+    tag_summary_text = ", ".join(f"{key}={value}" for key, value in sorted(tag_summary.items()) if value)
+    combined_text = _combine_text(
+        company_name,
+        snippet,
+        address,
+        postal_code,
+        city_value,
+        category_value,
+        source_query,
+        tag_summary_text,
+        source_metadata.get("category_family"),
+    )
+    is_denmark = _detect_is_denmark(combined_text, "")
+    is_copenhagen_like = _detect_is_copenhagen_like(combined_text)
+    notes = _merge_notes(
+        f"Source query: {source_query}",
+        "Structured discovery without commercial website",
+        f"Structured identity: {website}",
+        _build_contactability_note(
+            contact_email=None,
+            phone=phone,
+            contact_page=None,
+            linkedin_url=None,
+            address=address,
+            maps_url=maps_url,
+        ),
+        _build_geo_notes(is_denmark, is_copenhagen_like),
+    )
+    enrichment = _build_lead_enrichment(
+        company_name=company_name,
+        category=category_value,
+        combined_text=combined_text,
+        company_summary=snippet,
+        signal_labels=[str(source_metadata.get("category_family") or "").strip()] if source_metadata.get("category_family") else [],
+        contact_email=None,
+        phone=phone,
+        contact_page=None,
+        linkedin_url=None,
+        maps_url=maps_url,
+    )
+    lead_score = _calculate_lead_score(
+        domain="",
+        source_query=source_query,
+        is_denmark=is_denmark,
+        is_copenhagen_like=is_copenhagen_like,
+        likely_noise=False,
+        bad_source_reasons=[],
+        hard_suppression_reasons=[],
+        contact_email=None,
+        phone=phone,
+        contact_page=None,
+        linkedin_url=None,
+        address=address,
+        maps_url=maps_url,
+        notes=notes,
+        combined_text=combined_text,
+    )
+    return {
+        "company_name": company_name,
+        "website": website,
+        "domain": "",
+        "linkedin_url": None,
+        "contact_email": None,
+        "phone": phone,
+        "address": address,
+        "postal_code": postal_code,
+        "maps_url": maps_url,
+        "contact_page": None,
+        "source": source_value,
+        "source_query": source_query,
+        "category": category_value,
+        "city": city_value,
+        "score": None,
+        "lead_score": lead_score,
+        "outreach_priority": _derive_outreach_priority(lead_score),
+        "notes": notes,
+        "outreach_draft": None,
+        "status": "new",
+        "is_denmark": int(is_denmark),
+        "is_copenhagen_like": int(is_copenhagen_like),
+        "likely_noise": 0,
         "enrichment": enrichment,
     }
 
@@ -2063,6 +2181,8 @@ def _merge_notes(*parts: str | None) -> str | None:
 def _normalize_url(raw_url: str) -> str:
     """Return a cleaned website URL without tracking parameters or wrapper redirects."""
     cleaned = _unwrap_redirect_url(raw_url.strip())
+    if is_structured_identity(cleaned):
+        return cleaned.lower()
     parsed = urlparse(cleaned)
     if not parsed.scheme:
         parsed = urlparse(f"https://{cleaned.lstrip('/')}")
@@ -2135,6 +2255,8 @@ def _normalize_optional_text(value: object) -> str | None:
 
 def _extract_domain(website: str) -> str:
     """Return a clean domain from a website URL."""
+    if is_structured_identity(website):
+        return ""
     return urlparse(website).netloc.lower().removeprefix("www.")
 
 

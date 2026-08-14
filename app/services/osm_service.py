@@ -14,6 +14,7 @@ try:
 except ImportError:  # pragma: no cover - runtime fallback
     requests = None
 
+from app.db.database import build_structured_identity, is_structured_identity
 from app.services.search_service import normalize_discovery_candidate
 
 
@@ -102,8 +103,6 @@ def normalize_osm_element(
         return None
 
     website = extract_osm_website(tags)
-    if not website:
-        return None
 
     source_query = _source_query(tags)
     coordinates = _extract_osm_coordinates(element)
@@ -113,11 +112,23 @@ def normalize_osm_element(
     postal_code = _extract_osm_postal_code(tags)
     family = _category_family(tags)
 
+    osm_ref = _osm_ref(element)
+    if not website and not _supports_no_website_candidate(
+        osm_ref=osm_ref,
+        category=category,
+        coordinates=coordinates,
+        address=address,
+        phone=phone,
+        maps_url=maps_url,
+    ):
+        return None
+
+    candidate_url = website or build_structured_identity(OSM_SOURCE, osm_ref)
     candidate = normalize_discovery_candidate(
         source=OSM_SOURCE,
         discovery_mode=OSM_DISCOVERY_MODE,
         title=name,
-        url=website,
+        url=candidate_url,
         snippet=_build_snippet(tags, family=family),
         query=source_query,
         category=category,
@@ -134,6 +145,8 @@ def normalize_osm_element(
             "maps_url": maps_url or "",
             "coordinates": list(coordinates) if coordinates else [],
             "category_family": family,
+            "commercial_website": website or "",
+            "has_commercial_website": bool(website),
         },
     )
     if candidate is None:
@@ -169,6 +182,7 @@ def normalize_osm_payload(
         "classified_elements": 0,
         "category_filtered": 0,
         "with_website": 0,
+        "without_website": 0,
         "skipped_without_website": 0,
         "blocked_social_websites": 0,
         "duplicate_domains": 0,
@@ -199,16 +213,17 @@ def normalize_osm_payload(
         if raw_website and _is_blocked_website(raw_website):
             stats["blocked_social_websites"] += 1
             continue
-        if not raw_website:
-            stats["skipped_without_website"] += 1
-            continue
-
         result = normalize_osm_element(element, city=city)
         if result is None:
+            if not raw_website:
+                stats["skipped_without_website"] += 1
             continue
 
-        stats["with_website"] += 1
-        dedupe_key = _website_domain_key(str(result.get("candidate_url") or result.get("url") or ""))
+        if raw_website:
+            stats["with_website"] += 1
+        else:
+            stats["without_website"] += 1
+        dedupe_key = _result_dedupe_key(result)
         if not dedupe_key:
             continue
         if dedupe_key in seen_domains:
@@ -325,7 +340,7 @@ def search_osm_businesses(
     cache_ttl_seconds: int | None = None,
     http_post: Any | None = None,
 ) -> dict[str, Any]:
-    """Discover website-backed structured businesses from OpenStreetMap."""
+    """Discover structured businesses from OpenStreetMap."""
     payload = fetch_osm_payload(
         bbox=bbox or DEFAULT_EXAMPLE_BBOX,
         force_refresh=force_refresh,
@@ -575,6 +590,29 @@ def _is_blocked_website(url: str) -> bool:
     if not host:
         return True
     return any(host == blocked or host.endswith(f".{blocked}") for blocked in BLOCKED_WEBSITE_HOSTS)
+
+
+def _supports_no_website_candidate(
+    *,
+    osm_ref: str,
+    category: str | None,
+    coordinates: tuple[float, float] | None,
+    address: str | None,
+    phone: str | None,
+    maps_url: str | None,
+) -> bool:
+    return bool(
+        osm_ref
+        and category
+        and (coordinates is not None or address or phone or maps_url)
+    )
+
+
+def _result_dedupe_key(result: dict[str, Any]) -> str:
+    candidate_url = str(result.get("candidate_url") or result.get("url") or "").strip().lower()
+    if is_structured_identity(candidate_url):
+        return candidate_url
+    return _website_domain_key(candidate_url)
 
 
 def _website_domain_key(url: str) -> str:
