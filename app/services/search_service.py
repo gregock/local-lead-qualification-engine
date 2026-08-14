@@ -25,7 +25,7 @@ BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
 BRAVE_SOURCE = "brave_search"
 DDGS_SOURCE = "ddgs_search"
 MOCK_SOURCE = "mock_search"
-SEARCH_MODE_OPTIONS = ["auto", "brave", "ddgs", "mock"]
+SEARCH_MODE_OPTIONS = ["auto", "brave", "ddgs", "mock", "osm"]
 DEFAULT_COUNTRY_CODE = "DK"
 DEFAULT_DANISH_SEARCH_LANG = "da"
 DEFAULT_ENGLISH_SEARCH_LANG = "en"
@@ -189,6 +189,7 @@ DISCOVERY_MODE_BRAVE = "brave"
 DISCOVERY_MODE_DDGS = "ddgs"
 DISCOVERY_MODE_MOCK = "mock"
 DISCOVERY_MODE_MOCK_FALLBACK = "mock_fallback"
+DISCOVERY_MODE_OSM = "osm"
 
 
 MOCK_RESULTS: dict[str, list[dict[str, str]]] = {
@@ -556,6 +557,8 @@ def _candidate_modes(mode: str) -> list[str]:
         return ["ddgs", "mock"]
     if normalized_mode == "mock":
         return ["mock"]
+    if normalized_mode == "osm":
+        return ["osm"]
     return ["brave", "ddgs", "mock"]
 
 

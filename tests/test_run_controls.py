@@ -125,6 +125,8 @@ def test_run_hunter_parse_args_defaults() -> None:
     assert args.max_results_per_query is None
     assert args.db is None
     assert args.dry_run is False
+    assert args.structured_result_limit is None
+    assert args.structured_result_offset == 0
 
 
 def test_run_hunter_parse_args_accepts_control_flags() -> None:
@@ -139,6 +141,12 @@ def test_run_hunter_parse_args_accepts_control_flags() -> None:
             "--db",
             "/tmp/mock.db",
             "--dry-run",
+            "--structured-result-limit",
+            "10",
+            "--structured-result-offset",
+            "2",
+            "--structured-bbox",
+            "40.70,-74.03,40.75,-73.96",
         ]
     )
 
@@ -147,6 +155,14 @@ def test_run_hunter_parse_args_accepts_control_flags() -> None:
     assert args.max_results_per_query == 3
     assert args.db == "/tmp/mock.db"
     assert args.dry_run is True
+    assert args.structured_result_limit == 10
+    assert args.structured_result_offset == 2
+    assert args.structured_bbox == (40.70, -74.03, 40.75, -73.96)
+
+
+def test_run_hunter_parse_args_accepts_osm_mode() -> None:
+    args = parse_args(["--search-mode", "osm"])
+    assert args.search_mode == "osm"
 
 
 def test_normalized_candidate_retains_source_information() -> None:

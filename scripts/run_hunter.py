@@ -14,6 +14,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from app.agents.lead_hunter import LeadHunter
 from app.db.database import get_connection, init_db
+from app.services.osm_service import DEFAULT_EXAMPLE_BBOX
 from app.services.search_service import SEARCH_MODE_OPTIONS, SearchUnavailableError
 
 
@@ -103,6 +104,22 @@ def _non_negative_int(value: str) -> int:
     return parsed
 
 
+def _bbox_value(value: str) -> tuple[float, float, float, float]:
+    """Return a parsed bbox tuple in south,west,north,east order."""
+    parts = [part.strip() for part in str(value).split(",")]
+    if len(parts) != 4:
+        raise argparse.ArgumentTypeError("must contain four comma-separated numbers: south,west,north,east")
+    try:
+        south, west, north, east = (float(part) for part in parts)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must contain four comma-separated numbers: south,west,north,east") from error
+    if south >= north:
+        raise argparse.ArgumentTypeError("south must be less than north")
+    if west >= east:
+        raise argparse.ArgumentTypeError("west must be less than east")
+    return (south, west, north, east)
+
+
 def open_hunter_connection(
     *,
     dry_run: bool,
@@ -163,6 +180,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "Discovery and extraction still execute, but database writes are not persisted."
         ),
     )
+    parser.add_argument(
+        "--structured-result-limit",
+        type=_positive_int,
+        default=None,
+        help="Optional limit for structured discovery candidates in --search-mode osm.",
+    )
+    parser.add_argument(
+        "--structured-result-offset",
+        type=_non_negative_int,
+        default=0,
+        help="Optional offset for structured discovery candidates in --search-mode osm.",
+    )
+    parser.add_argument(
+        "--structured-bbox",
+        type=_bbox_value,
+        default=DEFAULT_EXAMPLE_BBOX,
+        help="Bounding box for structured OSM discovery as south,west,north,east.",
+    )
     parser.epilog = "Recommended controlled validation: python scripts/run_hunter.py --max-queries 40 --max-results-per-query 10"
     return parser.parse_args(argv)
 
@@ -181,6 +216,10 @@ def main() -> None:
         run_kwargs["max_queries"] = args.max_queries
     if args.max_results_per_query is not None:
         run_kwargs["limit_per_query"] = args.max_results_per_query
+    if args.search_mode == "osm":
+        run_kwargs["candidate_limit"] = args.structured_result_limit
+        run_kwargs["candidate_offset"] = args.structured_result_offset
+        run_kwargs["structured_bbox"] = args.structured_bbox
     try:
         summary = hunter.run(**run_kwargs)
     except SearchUnavailableError as error:
