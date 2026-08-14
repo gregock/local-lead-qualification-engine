@@ -1,0 +1,73 @@
+{
+  "matched_accept_website": {
+    "places": [
+      {
+        "id": "places/synthetic-north-pier",
+        "displayName": {"text": "North Pier Workspace"},
+        "formattedAddress": "Examplegade 10, 2100 Copenhagen",
+        "location": {"latitude": 55.6999, "longitude": 12.6001},
+        "nationalPhoneNumber": "+45 00 00 30 01",
+        "websiteUri": "https://north-pier-workspace.example.com",
+        "businessStatus": "OPERATIONAL",
+        "types": ["coworking_space"],
+        "googleMapsUri": "https://maps.example.test/north-pier-workspace"
+      }
+    ]
+  },
+  "ambiguous_match": {
+    "places": [
+      {
+        "id": "places/synthetic-signal-a",
+        "displayName": {"text": "Signal Hall Workspace"},
+        "formattedAddress": "Pilotvej 2, 2300 Copenhagen",
+        "location": {"latitude": 55.67005, "longitude": 12.58005},
+        "nationalPhoneNumber": "+45 00 00 30 02",
+        "websiteUri": "https://signal-hall.example.com",
+        "businessStatus": "OPERATIONAL",
+        "types": ["coworking_space"],
+        "googleMapsUri": "https://maps.example.test/signal-hall-a"
+      },
+      {
+        "id": "places/synthetic-signal-b",
+        "displayName": {"text": "Signal Hall Workspaces"},
+        "formattedAddress": "Pilotvej 4, 2300 Copenhagen",
+        "location": {"latitude": 55.67008, "longitude": 12.58008},
+        "nationalPhoneNumber": "+45 00 00 30 02",
+        "websiteUri": "https://signal-hall-b.example.com",
+        "businessStatus": "OPERATIONAL",
+        "types": ["coworking_space"],
+        "googleMapsUri": "https://maps.example.test/signal-hall-b"
+      }
+    ]
+  },
+  "matched_reject_website": {
+    "places": [
+      {
+        "id": "places/synthetic-social-fitness",
+        "displayName": {"text": "Social Fitness Listing"},
+        "formattedAddress": "Harbor Road 5, 1400 Copenhagen",
+        "location": {"latitude": 55.6801, "longitude": 12.5901},
+        "nationalPhoneNumber": "+45 00 00 90 01",
+        "websiteUri": "https://facebook.com/social-fitness-listing",
+        "businessStatus": "OPERATIONAL",
+        "types": ["gym"],
+        "googleMapsUri": "https://maps.example.test/social-fitness"
+      }
+    ]
+  },
+  "no_match": {
+    "places": [
+      {
+        "id": "places/synthetic-unrelated",
+        "displayName": {"text": "Unrelated Bakery"},
+        "formattedAddress": "Elsewhere 12, 9999 Other City",
+        "location": {"latitude": 57.0, "longitude": 10.0},
+        "nationalPhoneNumber": "+45 99 99 99 99",
+        "websiteUri": "https://unrelated-bakery.example.com",
+        "businessStatus": "OPERATIONAL",
+        "types": ["bakery"],
+        "googleMapsUri": "https://maps.example.test/unrelated-bakery"
+      }
+    ]
+  }
+}

@@ -16,6 +16,7 @@ from unittest.mock import patch
 ROOT_DIR = Path(__file__).resolve().parents[1]
 SYNTHETIC_LEADS_PATH = ROOT_DIR / "examples" / "synthetic-leads.json"
 SYNTHETIC_OSM_PATH = ROOT_DIR / "examples" / "synthetic-osm-elements.json"
+SYNTHETIC_PLACES_PATH = ROOT_DIR / "examples" / "synthetic-places-responses.json"
 
 
 def _run_step(name: str, command: list[str]) -> None:
@@ -52,6 +53,13 @@ def _load_synthetic_osm_payload() -> dict[str, Any]:
     payload = _load_json(SYNTHETIC_OSM_PATH)
     if not isinstance(payload, dict):
         raise SystemExit(f"Invalid synthetic OSM payload fixture: {SYNTHETIC_OSM_PATH}")
+    return payload
+
+
+def _load_synthetic_places_payload() -> dict[str, Any]:
+    payload = _load_json(SYNTHETIC_PLACES_PATH)
+    if not isinstance(payload, dict):
+        raise SystemExit(f"Invalid synthetic Places payload fixture: {SYNTHETIC_PLACES_PATH}")
     return payload
 
 
@@ -321,10 +329,165 @@ def _run_demo_hunter(db_path: Path) -> dict[str, Any]:
     }
 
 
+def _run_places_demo() -> dict[str, Any]:
+    from app.services.google_places_pilot import run_google_places_gap_fill
+    from app.services.extract_service import _extract_domain
+
+    payloads = _load_synthetic_places_payload()
+    cache_calls: list[str] = []
+    website_pages = _synthetic_website_pages()
+
+    def candidate_lookup(candidate: dict[str, Any]) -> dict[str, Any]:
+        cache_calls.append(str(candidate["structured_identity"]))
+        return payloads["matched_accept_website"]
+
+    matched_candidate = {
+        "title": "North Pier Workspace",
+        "candidate_name": "North Pier Workspace",
+        "url": "structured://openstreetmap/node/910001",
+        "candidate_url": "structured://openstreetmap/node/910001",
+        "snippet": "Structured coworking operator with recurring member operations.",
+        "description": "Structured coworking operator with recurring member operations.",
+        "source": "openstreetmap",
+        "discovery_mode": "osm",
+        "query": "osm:office=coworking",
+        "source_query": "osm:office=coworking",
+        "category": "coworking",
+        "city": "Copenhagen",
+        "phone": "+45 00 00 30 01",
+        "address": "Examplegade 10, 2100 Copenhagen",
+        "postal_code": "2100",
+        "maps_url": "https://maps.example.test/north-pier-workspace",
+        "source_metadata": {
+            "osm_ref": "node/910001",
+            "phone": "+45 00 00 30 01",
+            "address": "Examplegade 10, 2100 Copenhagen",
+            "postal_code": "2100",
+            "maps_url": "https://maps.example.test/north-pier-workspace",
+            "coordinates": [55.7, 12.6],
+            "category_family": "workspace",
+            "has_commercial_website": False,
+        },
+    }
+    ambiguous_candidate = {
+        **matched_candidate,
+        "title": "Signal Hall Workspace",
+        "candidate_name": "Signal Hall Workspace",
+        "url": "structured://openstreetmap/node/910002",
+        "candidate_url": "structured://openstreetmap/node/910002",
+        "phone": "+45 00 00 30 02",
+        "address": "Pilotvej 2, 2300 Copenhagen",
+        "postal_code": "2300",
+        "source_metadata": {
+            **matched_candidate["source_metadata"],
+            "osm_ref": "node/910002",
+            "phone": "+45 00 00 30 02",
+            "address": "Pilotvej 2, 2300 Copenhagen",
+            "postal_code": "2300",
+            "coordinates": [55.6700, 12.5800],
+        },
+    }
+    rejected_website_candidate = {
+        **matched_candidate,
+        "title": "Social Fitness Listing",
+        "candidate_name": "Social Fitness Listing",
+        "url": "structured://openstreetmap/node/910003",
+        "candidate_url": "structured://openstreetmap/node/910003",
+        "category": "fitness",
+        "phone": "+45 00 00 90 01",
+        "address": "Harbor Road 5, 1400 Copenhagen",
+        "postal_code": "1400",
+        "snippet": "Structured fitness operator with recurring member operations.",
+        "description": "Structured fitness operator with recurring member operations.",
+        "source_metadata": {
+            **matched_candidate["source_metadata"],
+            "osm_ref": "node/910003",
+            "phone": "+45 00 00 90 01",
+            "address": "Harbor Road 5, 1400 Copenhagen",
+            "postal_code": "1400",
+            "coordinates": [55.68, 12.59],
+            "category_family": "fitness",
+        },
+    }
+
+    with tempfile.TemporaryDirectory(prefix="lead-qualification-places-check-") as tmp_dir:
+        cache_path = Path(tmp_dir) / "places-cache.json"
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch(
+                    "app.services.extract_service._resolve_website",
+                    lambda website: (website, None, "offline_synthetic_fixture"),
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "app.services.extract_service._extract_website_data",
+                    lambda website, initial_html=None: website_pages.get(
+                        website,
+                        _fixture_page(
+                            domain=_extract_domain(website),
+                            text="Synthetic offline page",
+                            contact_email=None,
+                            phone=None,
+                            address=None,
+                            postal_code=None,
+                            maps_url=None,
+                            contact_page=None,
+                        ),
+                    ),
+                )
+            )
+            stack.enter_context(patch("app.services.extract_service.requests", None))
+
+            matched = run_google_places_gap_fill(
+                matched_candidate,
+                cache_path=cache_path,
+                lookup_client=candidate_lookup,
+                default_country_code="+45",
+            )
+            cached = run_google_places_gap_fill(
+                matched_candidate,
+                cache_path=cache_path,
+                lookup_client=lambda candidate: (_ for _ in ()).throw(AssertionError("cache was not reused")),
+                default_country_code="+45",
+            )
+            ambiguous = run_google_places_gap_fill(
+                ambiguous_candidate,
+                cache_path=cache_path,
+                lookup_client=lambda candidate: payloads["ambiguous_match"],
+                default_country_code="+45",
+            )
+            rejected_website = run_google_places_gap_fill(
+                rejected_website_candidate,
+                cache_path=cache_path,
+                lookup_client=lambda candidate: payloads["matched_reject_website"],
+                default_country_code="+45",
+            )
+
+    if matched["status"] != "matched" or matched["website_status"] != "accepted":
+        raise SystemExit("Synthetic Places matched case failed")
+    if cached["cached"] is not True:
+        raise SystemExit("Synthetic Places cache reuse failed")
+    if ambiguous["status"] != "ambiguous":
+        raise SystemExit("Synthetic Places ambiguous case failed")
+    if rejected_website["status"] != "matched" or rejected_website["website_status"] != "rejected":
+        raise SystemExit("Synthetic Places rejected-website case failed")
+    if len(cache_calls) != 1:
+        raise SystemExit("Synthetic Places cache unexpectedly repeated the lookup")
+
+    return {
+        "matched": matched,
+        "cached": cached,
+        "ambiguous": ambiguous,
+        "rejected_website": rejected_website,
+    }
+
+
 def run_offline_multisource_demo() -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="lead-qualification-check-") as tmp_dir:
         db_path = Path(tmp_dir) / "offline-demo.db"
         result = _run_demo_hunter(db_path)
+    places_result = _run_places_demo()
 
     print("Local Lead Qualification Engine — offline check")
     print()
@@ -334,11 +497,13 @@ def run_offline_multisource_demo() -> dict[str, Any]:
     print("Domain dedupe: OK")
     print("Structured identity dedupe: OK")
     print("Export masking: OK")
+    print("Places gap fill: OK")
     print(f"Discovery sources: {', '.join(result['sources'])}")
     print(f"Discovery modes: {', '.join(result['modes'])}")
     print(f"Persistent production DB touched: {'YES' if result['normal_db_touched'] else 'NO'}")
     print()
     print("Offline multi-source demo: PASS")
+    result["places_demo"] = places_result
     return result
 
 
