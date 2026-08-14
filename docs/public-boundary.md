@@ -1,25 +1,63 @@
 # Public Boundary
 
-This repository is a portfolio-safe edition of a private operational workflow.
+This repository is a public portfolio edition of a local-first business discovery and qualification workflow.
+
+Its purpose is to show engineering design, not to expose operational data.
 
 ## Included
 
-- source code for discovery, extraction, scoring, persistence, and dashboard review
-- synthetic examples
+- public-safe source code
+- synthetic fixtures
+- offline validation workflow
 - tests
-- architecture documentation
-- local setup instructions
+- architecture and setup documentation
 
-## Excluded
+## Explicitly Excluded
 
-- production business names
-- real leads or customers
-- real outreach history
-- local databases
-- exports and screenshots from production usage
-- API keys, credentials, or webhook endpoints
-- private acquisition strategy
+- real leads
+- customer or client information
+- production SQLite databases
+- production caches
+- API keys or credentials
+- private operational configuration
+- private targeting strategy
+- production metrics
+- real outreach content or history
+- real exports
 
-## Rule
+## Data Policy
 
-If a file helps operate a real business, it does not belong in this public edition unless it has been generalized and stripped of production facts.
+The public fixtures are synthetic.
+
+That includes:
+
+- business names
+- domains
+- emails
+- phone numbers
+- structured IDs
+- Places-style responses
+- example geographic data
+
+No example in this repository should be treated as a real business record.
+
+## Publication Rule
+
+If a file would help operate a real business directly, it does not belong in this public repository unless it has been generalized, stripped of production facts, and reduced to a public-safe example.
+
+## Documentation Rule
+
+Public documentation should describe:
+
+- architecture
+- workflow boundaries
+- safety constraints
+- setup and validation
+
+It should not document:
+
+- real operating targets
+- real provider usage data
+- private commercial heuristics derived from real accounts
+- private filesystem paths
+- secret-handling outside standard environment variables

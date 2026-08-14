@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
-from app.db.database import ROOT_DIR, init_db
+from app.db.database import ROOT_DIR, init_db, is_structured_identity
 
 EXPORT_DIR = ROOT_DIR / "data" / "exports"
 EXPORT_TMP_PATH = EXPORT_DIR / "dashboard_summary.tmp.json"
@@ -133,8 +133,13 @@ def _fetch_top_leads(connection: Any, limit: int = 10) -> list[dict[str, Any]]:
             id,
             company_name,
             website,
+            domain,
+            source,
             category,
             city,
+            contact_email,
+            phone,
+            address,
             status,
             likely_noise,
             review_label,
@@ -160,10 +165,17 @@ def _fetch_top_leads(connection: Any, limit: int = 10) -> list[dict[str, Any]]:
 
 
 def _normalize_top_lead(row: dict[str, Any]) -> dict[str, Any]:
+    website = "" if is_structured_identity(row.get("website")) else row.get("website")
+    domain = "" if is_structured_identity(row.get("website")) else row.get("domain")
     return {
         "name": row.get("company_name"),
-        "website": row.get("website"),
+        "commercial_website": website,
+        "commercial_domain": domain,
+        "discovery_source": row.get("source"),
         "category": row.get("category"),
+        "contact_email": row.get("contact_email") or "",
+        "phone": row.get("phone") or "",
+        "address": row.get("address") or "",
         "priority": row.get("outreach_priority"),
         "score": row.get("lead_score") if row.get("lead_score") is not None else row.get("score"),
         "likely_noise": bool(row.get("likely_noise")),

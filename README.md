@@ -1,190 +1,285 @@
 # Local Lead Qualification Engine
 
-Flagship runnable implementation of a local-first lead discovery and qualification workflow.
+Local-first multi-source business discovery and qualification engine.
 
-This repository demonstrates how to turn broad web discovery into a small, auditable queue of business candidates for human review. It uses deterministic filtering, single-page extraction, SQLite persistence, and a Streamlit review console. All examples are synthetic.
-
-## Portfolio Context
-
-This project is a public-safe engineering case study and the main runnable proof point for this workflow. It focuses on source filtering, contactability extraction, domain dedupe, deterministic scoring, human review, and an explicit outreach handoff. It is intentionally not positioned as a growth-hacking tool or automated outreach product.
-
-## Public Boundary
-
-This is a public portfolio edition.
-
-- No production business name is used.
-- No real leads, customers, emails, phone numbers, outreach history, exports, or databases are included.
-- Runtime data belongs in `data/`, which is ignored by Git.
-- The included examples are synthetic and exist only to explain the workflow.
-
-## What It Shows
-
-1. **Discover** candidate company websites from search providers or mock results.
-2. **Filter** marketplaces, directories, aggregators, and weak operator pages.
-3. **Extract** contactability and operational signals from a single page.
-4. **Qualify** leads with deterministic scoring and explainable fit reasons.
-5. **Review** candidates in a local Streamlit dashboard.
-6. **Record** outreach as explicit events without turning the tool into a CRM.
-
-## Operational Problem
-
-Broad search results contain too many directories, marketplaces, media sites, and weak matches to be useful for a real outreach queue. This implementation narrows that noisy input into a smaller local review set by prioritizing direct operator websites, contactability, explainable qualification signals, and explicit human decisions.
-
-## Architecture
+This repository shows how structured local discovery and query-driven web discovery can converge into one deterministic pipeline for business qualification, SQLite persistence, and human review. It is designed to keep weak evidence from silently becoming authoritative data, and it includes a fully offline synthetic demo that runs in minutes.
 
 ```text
-search provider or mock data
-  -> URL suppression and domain dedupe
-  -> single-page extraction
-  -> deterministic enrichment and scoring
-  -> SQLite persistence
-  -> human review dashboard
-  -> outreach event log
-  -> handoff boundary to an external operations system
+query-driven discovery           structured discovery              optional corroboration
+Brave / DDGS / mock              OpenStreetMap / Overpass          Google Places pilot
+        \                               |                                   /
+         \                              |                                  /
+          +------ source-aware normalized candidate contract -------------+
+                                      |
+                           identity + domain dedupe
+                                      |
+                        conservative enrichment + quality checks
+                                      |
+                           deterministic qualification
+                                      |
+                              SQLite audit trail
+                                      |
+                           human review / export boundary
 ```
 
-The workflow intentionally stays small: Python, SQLite, Streamlit, and tests.
+## What Problem It Solves
 
-## End-to-End Workflow
+Real local-business discovery is messy:
 
-1. Search input is planned from deterministic subtype query sets.
-2. Search results are suppressed or discarded before noisy domains enter review.
-3. Single-page extraction collects contactability and operational evidence.
-4. Qualification assigns deterministic `lead_score` values and outreach priority.
-5. SQLite persists leads, run summaries, search-result outcomes, and outreach events.
-6. Streamlit presents a local human review surface before any real contact attempt.
+- query-driven search returns directories, marketplaces, and generic content pages
+- structured geographic sources can identify real businesses that do not have a commercial website
+- third-party pages often expose weak or misleading contact data
+- the same business can appear through different providers with different evidence quality
 
-## Supported Environment
+This project demonstrates a practical answer:
+
+- normalize heterogeneous discovery inputs into one contract
+- dedupe safely even when a business has no website
+- enrich conservatively
+- reject weak website/contact evidence
+- persist an inspectable SQLite trail for human review
+
+It is a portfolio project about local-first data quality and qualification workflow design. It is not positioned as an automated outreach tool, bulk scraper, CRM, or production sales platform.
+
+## Why The Architecture Is Interesting
+
+- **Heterogeneous discovery, one pipeline:** query-driven results, structured physical-business results, and optional secondary corroboration all converge into the same qualification flow.
+- **Business identity is not always a website:** structured businesses can remain valid without inventing a fake commercial domain.
+- **Weak evidence is not trusted by default:** social pages, directory pages, technical/service URLs, placeholder emails, and ambiguous entity matches are rejected before persistence.
+- **Local-first and inspectable:** SQLite, Python, synthetic fixtures, and a Streamlit review layer keep the workflow easy to run and audit.
+- **Offline demo is first-class:** the repository can demonstrate the architecture without API keys, live provider access, or network calls.
+
+## Quickstart
+
+### Offline Portfolio Demo
+
+Run the canonical offline validation:
+
+```bash
+python -m scripts.check
+```
+
+That command:
+
+- requires no API keys
+- performs no external network requests
+- uses synthetic fixtures only
+- uses isolated temporary SQLite state
+- exercises query-driven discovery and structured discovery
+- covers website-backed and no-website businesses
+- demonstrates source provenance and dedupe
+- demonstrates quality rejection rules
+- demonstrates optional Places-style corroboration with synthetic responses
+- leaves the normal application database untouched
+
+Expected result: a short `PASS` summary from the offline multi-source check after the test suite completes.
+
+### Install
+
+Supported environment:
 
 - Python `>=3.10`
-- Validated in CI on Python `3.12`
-- Public repository data is synthetic only
+- validated in this repository on modern Python 3.x
 
-## Installation
+Setup:
 
 ```bash
 python3 -m venv .venv
 ./.venv/bin/pip install -e ".[dev]"
 ```
 
-Optional environment variables:
-
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `BRAVE_API_KEY` | No | Enables Brave Search when using real discovery. |
-| `SEARCH_COUNTRY_CODE` | No | Country bias for search results. Defaults to `DK`. |
-| `SEARCH_LANGUAGE` | No | Language bias for search results. |
-| `DDGS_REGION` | No | DuckDuckGo regional bias. Defaults to `dk-da`. |
-
-## Validation
-
-Canonical offline validation:
-
-```bash
-python -m scripts.check
-```
-
-That command runs the full pytest suite, executes the deterministic mock demo in a temporary SQLite database, verifies that the run writes meaningful scored synthetic leads, and confirms that the persisted output is usable without any live provider access.
-
-## Offline Demo
-
-Use mock mode for safe local validation:
-
-```bash
-python3 scripts/run_hunter.py --search-mode mock --max-queries 6 --max-results-per-query 2 --db /tmp/local-leads-mock-demo.db
-```
-
-This explicit `mock` mode is fully offline. The current public demo uses the first six mock-capable categories with two deterministic mock results each, producing 12 synthetic leads in SQLite with `mock_search` provenance.
-
-The demo creates:
-
-- one SQLite database file at the path passed with `--db`
-- populated `leads`, `hunter_runs`, and `search_results` tables
-- deterministic scored records using `lead_score`
-
-The legacy `score` column still exists for compatibility, but the active workflow writes and sorts on `lead_score`.
-
-## Streamlit Interface
-
-Launch the dashboard against the generated SQLite database:
-
-```bash
-./.venv/bin/streamlit run app/ui/leads_dashboard.py
-```
-
-## Direct Test Command
-
-If you only want the test suite:
+Run tests directly:
 
 ```bash
 ./.venv/bin/python -m pytest -q
 ```
 
-## What Runs Publicly
+Optional dashboard:
 
-This public repository includes:
+```bash
+./.venv/bin/streamlit run app/ui/leads_dashboard.py
+```
 
-- the deterministic workflow code
-- the offline mock/demo path
-- SQLite persistence
-- synthetic example data
-- tests and offline-safe CI validation
+## Optional Live Providers
 
-It does not include:
+The portfolio demo is fully offline. Live providers are optional.
 
-- production leads
-- automated outreach
-- private datasets
-- live-account credentials
-- hidden scoring services
+### Query-Driven Discovery
+
+- `BRAVE_API_KEY`: enables Brave when using live query-driven discovery
+- DDGS can run without an API key when the dependency is installed
+
+Example runner:
+
+```bash
+python scripts/run_hunter.py --search-mode auto --dry-run
+```
+
+### Structured Physical-Business Discovery
+
+OpenStreetMap / Overpass is used for broad structured local-business discovery.
+
+- no credentials required
+- local cache with stale-cache fallback
+- deterministic limit/offset batching
+- configurable bounding box
+
+Example:
+
+```bash
+python scripts/run_hunter.py --search-mode osm --structured-result-limit 25 --structured-result-offset 0 --dry-run
+```
+
+### Optional Google Places Gap Filler
+
+Google Places is **not** a general hunter mode and does **not** sit beside Brave, DDGS, or OSM as a primary discovery source.
+
+Its intended role is:
+
+- optional corroboration for an already-known structured candidate
+- cached local lookup
+- conservative entity matching
+- read-only by default
+- explicit write required
+
+Live access, when used, relies only on:
+
+- `GOOGLE_PLACES_API_KEY`
+
+The offline portfolio demo does not require it.
+
+## Discovery Source Roles
+
+### Query-Driven Discovery
+
+- **Brave**
+  Query-driven live web discovery.
+- **DDGS**
+  Query-driven live web discovery fallback.
+- **Mock**
+  Deterministic offline query-driven path for testing and portfolio demonstration.
+
+### Structured Physical-Business Discovery
+
+- **OpenStreetMap / Overpass**
+  Broad structured discovery for physical businesses using name, location, category, website, phone, and address evidence when available.
+
+### Optional Secondary Corroboration
+
+- **Google Places pilot**
+  Narrow cached gap filler for already-known structured candidates. It is optional, conservative, and secondary.
+
+### Official Business Websites
+
+Business websites are enrichment/contact evidence when available. They are not the universal identity model for every discovered business.
+
+## Business Identity Is Not Always A Website
+
+This is one of the central design decisions in the repository.
+
+- Web-discovered leads usually rely on commercial websites/domains as identity evidence.
+- Structured OSM businesses can still be real, useful records even when they do not have a commercial website.
+- Those records use a stable internal structured identity such as a source-specific reference.
+- That internal identity is used for dedupe and repeat discovery safety.
+- It is not exposed as the public commercial website or domain in review/export views.
+- The system never invents a commercial website merely because an email domain exists.
+
+This lets the engine represent real structured businesses without forcing all identities into a website-first model.
+
+## Quality / Safety Philosophy
+
+Weak evidence should not silently become authoritative data.
+
+Examples in the current public implementation:
+
+- social pages are not automatically treated as official websites
+- directory and aggregator pages are treated cautiously
+- technical/support/platform URLs are rejected as commercial website evidence
+- placeholder and telemetry-style emails are rejected
+- free-mail addresses are allowed when otherwise plausible
+- email domain mismatch alone is not treated as invalid
+- ambiguous Places matches do not persist
+- `no_match` and `api_error` Places outcomes do not persist
+- the Places utility only writes when explicitly requested
+- dry-run execution isolates database changes in memory
+
+These rules are intentionally small and readable. The goal is to demonstrate defensive engineering principles, not to ship a giant blacklist.
+
+## Human Review Workflow
+
+The intended public workflow is:
+
+```text
+Discover
+  -> Normalize
+  -> Qualify
+  -> Review
+  -> Accept / Reject
+  -> Export or record downstream workflow events
+```
+
+The dashboard exists to help a human inspect, accept, reject, and export qualified records. Outreach-related audit support remains optional and downstream; the software is not documented here as an automatic email sender.
+
+## Architecture Notes
+
+Key design constraints reflected in the codebase:
+
+- no provider/plugin framework
+- no general Places discovery mode
+- no external CRM dependency
+- no schema expansion merely to represent structured no-website identity
+- deterministic heuristics preferred over opaque ML scoring
+- synthetic offline validation is treated as a first-class capability
+
+For a more detailed architecture walkthrough, see [docs/architecture.md](docs/architecture.md).
+
+## Project Structure
+
+Important modules:
+
+```text
+app/
+  agents/
+    lead_hunter.py
+  services/
+    search_service.py
+    osm_service.py
+    google_places_pilot.py
+    extract_service.py
+    dashboard_export.py
+  ui/
+    leads_dashboard.py
+
+scripts/
+  run_hunter.py
+  check.py
+
+examples/
+  synthetic-leads.json
+  synthetic-osm-elements.json
+  synthetic-places-responses.json
+
+tests/
+  ...
+```
+
+## What Is Deliberately Out Of Scope
+
+This public repository does not aim to demonstrate:
+
+- automated outreach sending
+- CRM workflow complexity
+- production provider orchestration
+- private targeting strategy
+- real lead data
+- external SaaS dependencies for core operation
+
+The focus is the architecture of local-first multi-source discovery, qualification, quality control, persistence, and review.
+
+## Public Boundary
+
+This repository contains synthetic fixtures and public-safe code only. See [docs/public-boundary.md](docs/public-boundary.md) for the documentation boundary used for publication.
 
 ## License
 
 This repository is available for portfolio review and professional evaluation under the [Portfolio Evaluation License](LICENSE). It is not open source and may not be used in production, redistributed, or incorporated into another project without prior written permission.
-
-## SQLite State
-
-The local database stores:
-
-- lead records and deterministic qualification fields
-- search-result audit rows for each run
-- run summaries
-- outreach events recorded as explicit actions
-
-This keeps the review process inspectable without introducing external infrastructure.
-
-## Human Review Boundary
-
-The repository stops at a human-reviewed operating queue plus recorded outreach events. Real contact decisions, messages, and operational follow-through remain manual and outside this public codebase.
-
-## My Role
-
-I designed and developed the workflow, qualification logic, deterministic scoring model, SQLite persistence layer, mock/demo path, review process, validation surface, and the public-safe publication boundary for this repository.
-
-## AI-assisted Development
-
-I use AI for architecture exploration, implementation support, debugging, tests, documentation, and iteration.
-
-I remain responsible for requirements, workflow design, qualification and scoring rules, database and persistence decisions, validation, privacy and publication boundaries, and accepting or rejecting generated changes.
-
-## Synthetic Example
-
-See [examples/synthetic-leads.json](examples/synthetic-leads.json) for safe example records.
-
-## GitHub Metadata
-
-Suggested GitHub settings are documented in [docs/github-publication.md](docs/github-publication.md).
-
-## Recruiter Notes
-
-This project is meant to show:
-
-- local-first workflow design
-- end-to-end runnable implementation
-- deterministic extraction and scoring
-- event-driven handoff boundaries
-- human-in-the-loop review
-- practical data hygiene
-- public/private boundary discipline
-
-It is not a scraping product, a CRM, or an automated outreach system.

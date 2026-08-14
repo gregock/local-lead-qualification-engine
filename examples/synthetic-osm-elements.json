@@ -1,0 +1,61 @@
+{
+  "elements": [
+    {
+      "type": "node",
+      "id": 910001,
+      "lat": 55.6761,
+      "lon": 12.5683,
+      "tags": {
+        "name": "North Pier Workspace",
+        "office": "coworking",
+        "website": "https://north-pier-workspace.example.com",
+        "phone": "+4500003001",
+        "addr:street": "Examplegade",
+        "addr:housenumber": "10",
+        "addr:postcode": "2100",
+        "addr:city": "Copenhagen"
+      }
+    },
+    {
+      "type": "node",
+      "id": 910002,
+      "lat": 55.6772,
+      "lon": 12.5694,
+      "tags": {
+        "name": "Signal Hall Workspace",
+        "office": "coworking",
+        "phone": "+4500003002",
+        "addr:street": "Demo Plads",
+        "addr:housenumber": "4",
+        "addr:postcode": "2200",
+        "addr:city": "Copenhagen"
+      }
+    },
+    {
+      "type": "node",
+      "id": 910002,
+      "lat": 55.6772,
+      "lon": 12.5694,
+      "tags": {
+        "name": "Signal Hall Workspace Duplicate",
+        "office": "coworking",
+        "phone": "+4500003002",
+        "addr:street": "Demo Plads",
+        "addr:housenumber": "4",
+        "addr:postcode": "2200",
+        "addr:city": "Copenhagen"
+      }
+    },
+    {
+      "type": "node",
+      "id": 910003,
+      "lat": 55.6783,
+      "lon": 12.5705,
+      "tags": {
+        "name": "Social Fitness Listing",
+        "leisure": "fitness_centre",
+        "website": "https://facebook.com/socialfitnesslisting"
+      }
+    }
+  ]
+}

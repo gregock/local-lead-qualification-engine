@@ -17,8 +17,10 @@ from app.db.database import (
     insert_or_update_lead,
     update_search_result_outcome,
     _normalize_domain_key,
+    is_structured_identity,
 )
 from app.services.extract_service import extract_lead
+from app.services.osm_service import OSMUnavailableError, search_osm_businesses
 from app.services.search_service import (
     SEARCH_MODE_OPTIONS,
     SearchUnavailableError,
@@ -596,6 +598,8 @@ def is_content_page(url: str) -> bool:
 
 def _normalize_to_root_website(url: str) -> str | None:
     """Return normalized root homepage URL or None when URL cannot be parsed."""
+    if is_structured_identity(url):
+        return str(url).strip().lower()
     parsed = _parse_url(url)
     if not parsed:
         return None
@@ -674,29 +678,48 @@ class LeadHunter:
         limit_per_query: int = 5,
         search_mode: str = "auto",
         max_queries: int | None = None,
+        candidate_limit: int | None = None,
+        candidate_offset: int = 0,
+        dry_run: bool = False,
+        structured_bbox: tuple[float, float, float, float] | None = None,
     ) -> dict[str, Any]:
         """Discover, normalize, and store leads for the selected categories."""
+        if candidate_limit is not None and int(candidate_limit) <= 0:
+            raise ValueError("candidate_limit must be a positive integer")
+        if int(candidate_offset) < 0:
+            raise ValueError("candidate_offset must be a non-negative integer")
+
+        requested_mode = search_mode if search_mode in SEARCH_MODE_OPTIONS else "auto"
         prior_query_metrics = _fetch_latest_run_query_metrics(connection=self.connection)
-        try:
-            if max_queries is None:
-                search_plan = build_search_plan(
-                    categories=categories,
-                    city=city,
-                    prior_query_metrics=prior_query_metrics,
-                )
-            else:
-                search_plan = build_search_plan(
-                    categories=categories,
-                    city=city,
-                    max_queries=max_queries,
-                    prior_query_metrics=prior_query_metrics,
-                )
-        except TypeError:
-            # Compatibility with test monkeypatches that still use pre-Phase 4D signature.
-            if max_queries is None:
-                search_plan = build_search_plan(categories=categories, city=city)
-            else:
-                search_plan = build_search_plan(categories=categories, city=city, max_queries=max_queries)
+        if requested_mode == "osm":
+            search_plan = [
+                {
+                    "category": "structured_business",
+                    "operator_subtype": "structured_business",
+                    "query": "osm:structured_businesses",
+                }
+            ]
+        else:
+            try:
+                if max_queries is None:
+                    search_plan = build_search_plan(
+                        categories=categories,
+                        city=city,
+                        prior_query_metrics=prior_query_metrics,
+                    )
+                else:
+                    search_plan = build_search_plan(
+                        categories=categories,
+                        city=city,
+                        max_queries=max_queries,
+                        prior_query_metrics=prior_query_metrics,
+                    )
+            except TypeError:
+                # Compatibility with test monkeypatches that still use pre-Phase 4D signature.
+                if max_queries is None:
+                    search_plan = build_search_plan(categories=categories, city=city)
+                else:
+                    search_plan = build_search_plan(categories=categories, city=city, max_queries=max_queries)
         seen_websites: dict[str, int | None] = {}
         seen_domains_this_run: set[str] = set()
         inserted_count = 0
@@ -719,7 +742,7 @@ class LeadHunter:
         discarded_by_subtype: dict[str, int] = {}
         query_metrics_by_key: dict[tuple[str, str], dict[str, Any]] = {}
         modes_used: set[str] = set()
-        requested_mode = search_mode if search_mode in SEARCH_MODE_OPTIONS else "auto"
+        result_sources_used: set[str] = set()
         query_summary_lines = [
             f"[{item.get('operator_subtype') or item.get('category') or 'unknown'}] {item['query']}"
             for item in search_plan
@@ -745,26 +768,44 @@ class LeadHunter:
                     category=category,
                     operator_subtype=subtype,
                 )
-                search_response = search_leads(
-                    query=query,
-                    category=category,
-                    city=city,
-                    limit=limit_per_query,
-                    mode=requested_mode,
-                    allow_mock_fallback=requested_mode == "mock",
-                )
+                if requested_mode == "osm":
+                    search_response = search_osm_businesses(
+                        city=city,
+                        categories=categories,
+                        bbox=structured_bbox if structured_bbox is not None else None,
+                        limit=candidate_limit,
+                        offset=candidate_offset,
+                    )
+                else:
+                    search_response = search_leads(
+                        query=query,
+                        category=category,
+                        city=city,
+                        limit=limit_per_query,
+                        mode=requested_mode,
+                        allow_mock_fallback=requested_mode == "mock",
+                        candidate_limit=candidate_limit,
+                        candidate_offset=candidate_offset,
+                    )
                 modes_used.add(str(search_response["mode_used"]))
                 query_metrics["raw_results_count"] += len(search_response["results"])
                 for rank, result in enumerate(search_response["results"], start=1):
                     result = dict(result or {})
                     result["source_query"] = str(result.get("source_query") or result.get("query") or query).strip()
                     result["query"] = str(result.get("query") or result.get("source_query") or query).strip()
-                    result["operator_subtype"] = subtype
+                    result["discovery_mode"] = str(
+                        result.get("discovery_mode") or search_response["mode_used"] or requested_mode
+                    ).strip()
+                    result_subtype = (
+                        str(result.get("category") or subtype or "unknown").strip().lower() or "unknown"
+                    )
+                    result["operator_subtype"] = result_subtype
+                    result_sources_used.add(str(result.get("source") or "unknown"))
                     processed_count += 1
-                    results_by_subtype[subtype] = results_by_subtype.get(subtype, 0) + 1
+                    results_by_subtype[result_subtype] = results_by_subtype.get(result_subtype, 0) + 1
                     result_id = create_search_result(
                         run_id=run_id,
-                        query=query,
+                        query=str(result.get("source_query") or query),
                         source=str(result.get("source") or "unknown"),
                         rank=rank,
                         title=str(result.get("title") or ""),
@@ -782,7 +823,7 @@ class LeadHunter:
                         _, suppression_reason = suppressed_match
                         suppressed_count += 1
                         query_metrics["suppressed"] += 1
-                        suppressed_by_subtype[subtype] = suppressed_by_subtype.get(subtype, 0) + 1
+                        suppressed_by_subtype[result_subtype] = suppressed_by_subtype.get(result_subtype, 0) + 1
                         counter_key = SUPPRESSION_COUNTER_KEYS.get(suppression_reason, "suppressed_other")
                         suppression_counters[counter_key] += 1
                         update_search_result_outcome(
@@ -879,7 +920,7 @@ class LeadHunter:
                     if should_discard:
                         auto_discarded_count += 1
                         query_metrics["auto_discarded"] += 1
-                        discarded_by_subtype[subtype] = discarded_by_subtype.get(subtype, 0) + 1
+                        discarded_by_subtype[result_subtype] = discarded_by_subtype.get(result_subtype, 0) + 1
                         counter_key = AUTO_DISCARD_COUNTER_KEYS.get(discard_category)
                         if counter_key:
                             auto_discard_counters[counter_key] += 1
@@ -948,8 +989,9 @@ class LeadHunter:
                     if action == "inserted":
                         inserted_count += 1
                         query_metrics["inserted"] += 1
-                        category_counts[category] = category_counts.get(category, 0) + 1
-                        inserted_by_subtype[subtype] = inserted_by_subtype.get(subtype, 0) + 1
+                        lead_category = str(lead.get("category") or category or "").strip()
+                        category_counts[lead_category] = category_counts.get(lead_category, 0) + 1
+                        inserted_by_subtype[result_subtype] = inserted_by_subtype.get(result_subtype, 0) + 1
                         update_search_result_outcome(
                             result_id,
                             "inserted_lead",
@@ -974,7 +1016,7 @@ class LeadHunter:
                             reason="Existing website already stored",
                             connection=self.connection,
                         )
-        except SearchUnavailableError as error:
+        except (SearchUnavailableError, OSMUnavailableError) as error:
             subtype_notes = _subtype_metrics_note(
                 queries_executed_by_subtype=queries_executed_by_subtype,
                 results_by_subtype=results_by_subtype,
@@ -992,6 +1034,7 @@ class LeadHunter:
                 notes=(
                     f"requested_mode={requested_mode}; "
                     f"modes_used={','.join(sorted(modes_used)) or 'none'}; "
+                    f"sources_used={','.join(sorted(result_sources_used)) or 'none'}; "
                     f"search_unavailable={error}; "
                     f"duplicate_existing={duplicate_existing_count}; "
                     f"duplicate_current_run={duplicate_current_run_count}; "
@@ -1035,6 +1078,7 @@ class LeadHunter:
             notes=(
                 f"requested_mode={requested_mode}; "
                 f"modes_used={','.join(sorted(modes_used)) or 'mock_fallback'}; "
+                f"sources_used={','.join(sorted(result_sources_used)) or 'none'}; "
                 f"duplicate_existing={duplicate_existing_count}; "
                 f"duplicate_current_run={duplicate_current_run_count}; "
                 f"likely_noise={likely_noise_count}; "
@@ -1101,6 +1145,8 @@ class LeadHunter:
             "requested_search_mode": requested_mode,
             "search_mode": summarized_mode,
             "search_modes_used": sorted(modes_used),
+            "result_sources_used": sorted(result_sources_used),
+            "dry_run": bool(dry_run),
             "queries_executed_by_subtype": queries_executed_by_subtype,
             "results_by_subtype": results_by_subtype,
             "inserted_by_subtype": inserted_by_subtype,
@@ -1317,6 +1363,8 @@ def _blocked_insert_reason(lead: dict[str, Any]) -> str | None:
     """Return explicit reason when a lead should not be inserted into the DB."""
     website = str(lead.get("website") or "").strip().lower()
     if not website:
+        return None
+    if is_structured_identity(website):
         return None
 
     if is_blocked_url(website):
