@@ -152,6 +152,23 @@ HARD_BLOCKED_DOMAINS = {
     "lejebolig.dk": "blocked-domain",
 }
 SOCIAL_DOMAINS = {"facebook.com", "instagram.com", "youtube.com"}
+TECHNICAL_SERVICE_DOMAINS = {
+    "sentry.io",
+    "wixpress.com",
+    "godaddy.com",
+    "wordpress.com",
+    "squarespace.com",
+}
+TECHNICAL_SERVICE_HOST_MARKERS = (
+    "support.",
+    "help.",
+    "status.",
+    "docs.",
+    "developers.",
+    "developer.",
+)
+PLACEHOLDER_EMAIL_DOMAINS = {"example.com", "example.org", "example.net", "example.test", "test.com", "invalid"}
+PLACEHOLDER_EMAIL_LOCAL_PARTS = {"name", "your", "email", "test", "example", "placeholder", "sample"}
 DIRECTORY_TERMS = [
     "directory",
     "listing",
@@ -308,7 +325,8 @@ def extract_lead(
     if normalized_result is not None and _is_structured_no_website_result(normalized_result, website_candidate):
         return _extract_structured_no_website_lead(normalized_result, category=category, city=city)
 
-    website_seed = _normalize_url(website_candidate)
+    website_quality = _evaluate_website_evidence_candidate(website_candidate)
+    website_seed = website_quality["normalized_website"] or _normalize_url(website_candidate)
     geo_normalization_note: str | None = None
     extraction_seed = website_seed
     if _should_normalize_to_root_domain(website_seed):
@@ -317,6 +335,14 @@ def extract_lead(
             geo_normalization_note = f"Geo URL normalized to root domain: {website_seed} -> {extraction_seed}"
 
     website, seed_html, resolution_note = _resolve_website(extraction_seed)
+    resolved_quality = _evaluate_website_evidence_candidate(website, source_website=website_seed)
+    if resolved_quality["status"] != "accepted":
+        website = website_seed
+        seed_html = None
+        resolution_note = _merge_notes(
+            resolution_note,
+            f"Website candidate rejected: {resolved_quality['reason']}",
+        )
     page_data = _extract_website_data(website, initial_html=seed_html)
     domain = page_data["domain"] or _extract_domain(website)
     source_query = _normalize_source_query(
@@ -354,14 +380,20 @@ def extract_lead(
         page_title=page_data.get("page_title"),
     )
     all_source_reasons = sorted(set(hard_suppression_reasons + bad_source_reasons))
+    raw_contact_email = page_data.get("contact_email") or (normalized_result.get("contact_email") if normalized_result else None)
+    email_evaluation = evaluate_contact_email_candidate(
+        raw_contact_email,
+        page_website=website,
+        company_website=website,
+    )
+    contact_email = email_evaluation["normalized_email"] if email_evaluation["status"] == "accepted" else None
     likely_noise, noise_reasons = _detect_likely_noise(
         domain=domain,
         title=normalized_result.get("title") if normalized_result else None,
         snippet=normalized_result.get("snippet") if normalized_result else None,
         page_title=page_data.get("page_title"),
         page_text=page_text,
-        contact_email=page_data.get("contact_email")
-        or (normalized_result.get("contact_email") if normalized_result else None),
+        contact_email=contact_email,
         website=website,
         bad_source_reasons=all_source_reasons,
         hard_suppression_reasons=hard_suppression_reasons,
@@ -377,8 +409,7 @@ def extract_lead(
         _build_cvr_note(page_data.get("cvr")),
         _build_key_contacts_note(page_data.get("key_contacts")),
         _build_contactability_note(
-            contact_email=page_data.get("contact_email")
-            or (normalized_result.get("contact_email") if normalized_result else None),
+            contact_email=contact_email,
             phone=page_data.get("phone"),
             contact_page=page_data.get("contact_page")
             or (normalized_result.get("contact_page") if normalized_result else None),
@@ -387,11 +418,11 @@ def extract_lead(
             maps_url=page_data.get("maps_url"),
         ),
         page_data.get("notes"),
+        None if email_evaluation["status"] == "accepted" else f"Recovered email rejected: {email_evaluation['reason']}",
         _build_geo_notes(is_denmark, is_copenhagen_like),
         _build_noise_notes(noise_reasons),
         name_note,
     )
-    contact_email = page_data["contact_email"] or (normalized_result.get("contact_email") if normalized_result else None)
     contact_page = page_data["contact_page"] or (normalized_result.get("contact_page") if normalized_result else None)
     linkedin_url = page_data.get("linkedin_url")
     phone = page_data.get("phone")
@@ -1061,16 +1092,20 @@ def _resolve_website(seed_website: str) -> tuple[str, str | None, str | None]:
 
     if canonical_candidate and canonical_candidate != seed_website:
         canonical_base_domain = _base_domain(_extract_domain(canonical_candidate))
-        if canonical_base_domain not in LOW_SIGNAL_DOMAINS and canonical_base_domain not in HARD_BLOCKED_DOMAINS:
+        website_quality = _evaluate_website_evidence_candidate(canonical_candidate, source_website=seed_website)
+        if (
+            website_quality["status"] == "accepted"
+            and canonical_base_domain not in LOW_SIGNAL_DOMAINS
+            and canonical_base_domain not in HARD_BLOCKED_DOMAINS
+        ):
             if weak_seed or canonical_base_domain == seed_base_domain:
                 return canonical_candidate, None, f"Website resolved: {seed_website} -> {canonical_candidate}"
 
     if weak_seed:
         for candidate in _extract_external_operator_candidates(seed_html, seed_website):
             candidate_base_domain = _base_domain(_extract_domain(candidate))
-            if candidate_base_domain in LOW_SIGNAL_DOMAINS or candidate_base_domain in HARD_BLOCKED_DOMAINS:
-                continue
-            if candidate_base_domain in BAD_SOURCE_DOMAINS or candidate_base_domain in SOCIAL_DOMAINS:
+            website_quality = _evaluate_website_evidence_candidate(candidate, source_website=seed_website)
+            if website_quality["status"] != "accepted":
                 continue
             return candidate, None, f"Website resolved: {seed_website} -> {candidate}"
 
@@ -1130,6 +1165,9 @@ def _extract_external_operator_candidates(html: str, base_url: str) -> list[str]
         candidate_domain = _extract_domain(resolved)
         if not candidate_domain or candidate_domain == base_domain:
             continue
+        website_quality = _evaluate_website_evidence_candidate(resolved, source_website=base_url)
+        if website_quality["status"] != "accepted":
+            continue
         text = link.get_text(" ", strip=True).lower()
         href_lower = href.lower()
         score = 0
@@ -1139,7 +1177,8 @@ def _extract_external_operator_candidates(html: str, base_url: str) -> list[str]
             score += 2
         if parsed.path in {"", "/"}:
             score += 1
-        scored.append((score, resolved))
+        if score >= 4:
+            scored.append((score, resolved))
     scored.sort(key=lambda item: (-item[0], len(item[1])))
     ordered: list[str] = []
     seen: set[str] = set()
@@ -1421,7 +1460,8 @@ def _find_mailto_email(html: str, base_url: str) -> str | None:
         if not match:
             return None
         email = match.group(1).strip().lower()
-        return email if _is_useful_email(email) else None
+        evaluation = evaluate_contact_email_candidate(email, page_website=base_url)
+        return evaluation["normalized_email"] if evaluation["status"] == "accepted" else None
 
     soup = BeautifulSoup(html, "html.parser")
     for link in soup.find_all("a", href=True):
@@ -1430,8 +1470,10 @@ def _find_mailto_email(html: str, base_url: str) -> str | None:
             continue
         resolved = urljoin(base_url, href)
         email = resolved.split("mailto:", 1)[1].split("?", 1)[0].strip().lower()
-        if email and _is_useful_email(email):
-            return email
+        if email:
+            evaluation = evaluate_contact_email_candidate(email, page_website=base_url)
+            if evaluation["status"] == "accepted":
+                return evaluation["normalized_email"]
     return None
 
 
@@ -1452,13 +1494,94 @@ def _find_email(content: str) -> str | None:
 
 def _is_useful_email(email: str) -> bool:
     """Filter out obviously low-value or junk email addresses."""
-    if email in JUNK_EMAIL_VALUES:
-        return False
-    if any(fragment in email for fragment in JUNK_EMAIL_FRAGMENTS):
-        return False
-    if email.startswith(("noreply@", "no-reply@", "donotreply@", "do-not-reply@")):
-        return False
-    return True
+    return evaluate_contact_email_candidate(email)["status"] == "accepted"
+
+
+def evaluate_contact_email_candidate(
+    email: str | None,
+    *,
+    page_website: str | None = None,
+    company_website: str | None = None,
+) -> dict[str, str | None]:
+    """Return whether a recovered email is safe enough to treat as business evidence."""
+    normalized = str(email or "").strip().lower()
+    if not normalized or "@" not in normalized:
+        return {"status": "rejected", "reason": "missing_or_malformed", "normalized_email": None}
+    if normalized in JUNK_EMAIL_VALUES:
+        return {"status": "rejected", "reason": "placeholder_email", "normalized_email": None}
+    local_part, domain = normalized.split("@", 1)
+    if (
+        not local_part
+        or local_part.startswith(".")
+        or local_part.endswith(".")
+        or ".." in local_part
+        or local_part in PLACEHOLDER_EMAIL_LOCAL_PARTS
+    ):
+        return {"status": "rejected", "reason": "placeholder_local_part", "normalized_email": None}
+    if domain in PLACEHOLDER_EMAIL_DOMAINS or domain.endswith(".example") or domain.endswith(".test"):
+        return {"status": "rejected", "reason": "placeholder_domain", "normalized_email": None}
+    if any(fragment in normalized for fragment in JUNK_EMAIL_FRAGMENTS):
+        return {"status": "rejected", "reason": "technical_or_placeholder_domain", "normalized_email": None}
+    if normalized.startswith(("noreply@", "no-reply@", "donotreply@", "do-not-reply@")):
+        return {"status": "rejected", "reason": "nonreply_address", "normalized_email": None}
+    if _looks_like_technical_service_domain(domain):
+        return {"status": "rejected", "reason": "technical_service_domain", "normalized_email": None}
+
+    page_domain = _base_domain(_extract_domain(page_website or ""))
+    company_domain = _base_domain(_extract_domain(company_website or ""))
+    email_base_domain = _base_domain(domain)
+    if page_domain and email_base_domain == page_domain and _is_low_quality_website_domain(page_domain):
+        return {"status": "rejected", "reason": "third_party_page_email", "normalized_email": None}
+    if company_domain and page_domain and company_domain != page_domain and email_base_domain == page_domain:
+        return {"status": "rejected", "reason": "cross_entity_page_email", "normalized_email": None}
+    return {"status": "accepted", "reason": "accepted_email", "normalized_email": normalized}
+
+
+def _evaluate_website_evidence_candidate(
+    website: str | None,
+    *,
+    source_website: str | None = None,
+) -> dict[str, str | None]:
+    """Return whether a website candidate is safe enough to treat as commercial evidence."""
+    normalized = _normalize_url(str(website or ""))
+    if not normalized:
+        return {"status": "rejected", "reason": "missing_or_invalid_url", "normalized_website": None}
+    if is_structured_identity(normalized):
+        return {"status": "accepted", "reason": "structured_identity", "normalized_website": normalized}
+
+    domain = _extract_domain(normalized)
+    base_domain = _base_domain(domain)
+    lowered = normalized.lower()
+    if base_domain in SOCIAL_DOMAINS or _looks_like_social_profile_page(base_domain, normalized):
+        return {"status": "rejected", "reason": "social_profile_url", "normalized_website": None}
+    if base_domain in HARD_BLOCKED_DOMAINS or base_domain in LOW_SIGNAL_DOMAINS or base_domain in BAD_SOURCE_DOMAINS:
+        return {"status": "rejected", "reason": "low_quality_domain", "normalized_website": None}
+    if _looks_like_technical_service_domain(domain):
+        return {"status": "rejected", "reason": "technical_service_url", "normalized_website": None}
+    if any(marker in lowered for marker in ["/support", "/help", "/status", "/docs", "/developers", "/developer", "/login", "/wp-admin"]):
+        return {"status": "rejected", "reason": "technical_service_url", "normalized_website": None}
+    if _looks_like_marketplace_listing_page(normalized) or _looks_like_aggregator_page(base_domain, normalized, lowered):
+        return {"status": "rejected", "reason": "directory_or_aggregator_url", "normalized_website": None}
+    if source_website:
+        source_base_domain = _base_domain(_extract_domain(source_website))
+        if source_base_domain and source_base_domain != base_domain:
+            source_quality = _evaluate_website_evidence_candidate(source_website)
+            source_path = urlparse(source_website).path or ""
+            if source_quality["status"] == "accepted" or source_path.strip("/") not in {"", "contact", "kontakt", "about", "om"}:
+                return {"status": "rejected", "reason": "cross_domain_promotion", "normalized_website": None}
+    return {"status": "accepted", "reason": "accepted_website", "normalized_website": normalized}
+
+
+def _is_low_quality_website_domain(base_domain: str) -> bool:
+    return base_domain in HARD_BLOCKED_DOMAINS or base_domain in LOW_SIGNAL_DOMAINS or base_domain in BAD_SOURCE_DOMAINS or base_domain in SOCIAL_DOMAINS
+
+
+def _looks_like_technical_service_domain(domain: str) -> bool:
+    lowered = str(domain or "").lower()
+    base_domain = _base_domain(lowered)
+    if base_domain in TECHNICAL_SERVICE_DOMAINS:
+        return True
+    return lowered.startswith(TECHNICAL_SERVICE_HOST_MARKERS)
 
 
 def _find_phone(html: str, text: str, base_url: str) -> str | None:
@@ -2039,8 +2162,6 @@ def _detect_likely_noise(
         reasons.append("non-dk-location")
     if _looks_like_seo_content(website, title, snippet, page_title, page_text):
         reasons.append("seo-content")
-    if _has_email_domain_mismatch(domain, contact_email):
-        reasons.append("email-domain-mismatch")
     if hard_suppression_reasons:
         reasons.extend(hard_suppression_reasons)
 
@@ -2065,16 +2186,6 @@ def _looks_like_seo_content(
     )
     lowered = combined.lower()
     return "/blog/" in website.lower() or any(signal in lowered for signal in SEO_CONTENT_SIGNALS)
-
-
-def _has_email_domain_mismatch(domain: str, contact_email: str | None) -> bool:
-    """Return whether a company email looks unrelated to the lead domain."""
-    if not contact_email:
-        return False
-    email_domain = contact_email.split("@")[-1].lower()
-    if email_domain in GENERIC_EMAIL_DOMAINS:
-        return False
-    return email_domain != domain and not email_domain.endswith(f".{domain}")
 
 
 def _calculate_lead_score(

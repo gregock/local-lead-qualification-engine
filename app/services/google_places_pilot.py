@@ -23,7 +23,10 @@ from app.db.database import (
     insert_or_update_lead,
     is_structured_identity,
 )
-from app.services.extract_service import extract_lead
+from app.services.extract_service import (
+    evaluate_contact_email_candidate,
+    extract_lead,
+)
 
 
 GOOGLE_PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
@@ -436,12 +439,17 @@ def finalize_places_result(
     if status != "matched":
         return result
 
-    lead = build_matched_place_lead(
+    lead_result = build_matched_place_lead(
         candidate=candidate,
         eligible=eligible,
         classification=classification,
         website_evaluation=website_evaluation,
     )
+    lead = lead_result["lead"]
+    if lead_result["website_status"] != "accepted":
+        result["website_status"] = lead_result["website_status"]
+        result["website_reason"] = lead_result["website_reason"]
+        result["acceptable_website"] = None
     result["lead"] = {
         "company_name": lead.get("company_name"),
         "website": lead.get("website"),
@@ -503,13 +511,65 @@ def build_matched_place_lead(
         category=str(candidate.get("category") or ""),
         city=str(candidate.get("city") or ""),
     )
+    aligned = _validate_extracted_lead_alignment(lead=lead, eligible=eligible)
+    if aligned["status"] != "accepted":
+        fallback_candidate = {
+            **result_candidate,
+            "url": eligible["structured_identity"],
+            "candidate_url": eligible["structured_identity"],
+            "source_metadata": {
+                **result_candidate["source_metadata"],
+                "commercial_website": "",
+                "has_commercial_website": False,
+            },
+        }
+        fallback_lead = extract_lead(
+            result=fallback_candidate,
+            category=str(candidate.get("category") or ""),
+            city=str(candidate.get("city") or ""),
+        )
+        fallback_notes = str(fallback_lead.get("notes") or "").strip()
+        fallback_lead["notes"] = " | ".join(
+            part
+            for part in [
+                fallback_notes,
+                f"Places website evidence rejected: {aligned['reason']}",
+            ]
+            if part
+        )
+        return {
+            "lead": fallback_lead,
+            "website_status": "rejected",
+            "website_reason": aligned["reason"],
+        }
     notes = str(lead.get("notes") or "").strip()
     extra_notes = [
         f"Structured identity: {eligible['structured_identity']}",
         f"Places pilot status: matched ({classification.get('reason')})",
     ]
     lead["notes"] = " | ".join(part for part in [notes, *extra_notes] if part)
-    return lead
+    email_evaluation = evaluate_contact_email_candidate(
+        lead.get("contact_email"),
+        page_website=lead.get("website"),
+        company_website=lead.get("website"),
+    )
+    if email_evaluation["status"] != "accepted":
+        lead["contact_email"] = None
+        lead["notes"] = " | ".join(
+            part
+            for part in [
+                str(lead.get("notes") or "").strip(),
+                f"Recovered email rejected: {email_evaluation['reason']}",
+            ]
+            if part
+        )
+    else:
+        lead["contact_email"] = email_evaluation["normalized_email"]
+    return {
+        "lead": lead,
+        "website_status": "accepted",
+        "website_reason": "accepted_website",
+    }
 
 
 def evaluate_place_website(raw_url: Any) -> dict[str, Any]:
@@ -547,6 +607,32 @@ def normalize_website_candidate(raw_url: str) -> str:
     query_items = [(key, value) for key, value in parse_qsl(parsed.query, keep_blank_values=False) if not key.lower().startswith("utm_")]
     query = urlencode(query_items, doseq=True)
     return urlunparse(("https", hostname, path, "", query, ""))
+
+
+def _validate_extracted_lead_alignment(
+    *,
+    lead: dict[str, Any],
+    eligible: dict[str, Any],
+) -> dict[str, str]:
+    """Return whether fetched website evidence still aligns with the structured business."""
+    lead_name_similarity = normalized_name_similarity(
+        str(lead.get("company_name") or ""),
+        str(eligible.get("name") or ""),
+    )
+    if lead_name_similarity >= 0.82:
+        return {"status": "accepted", "reason": "aligned_name"}
+
+    lead_phone = canonicalize_phone(lead.get("phone"))
+    eligible_phone = canonicalize_phone(eligible.get("phone"))
+    if lead_phone and eligible_phone and lead_phone == eligible_phone:
+        return {"status": "accepted", "reason": "aligned_phone"}
+
+    lead_postal = str(lead.get("postal_code") or "").strip()
+    eligible_postal = str(eligible.get("postal_code") or "").strip()
+    if lead_postal and eligible_postal and lead_postal == eligible_postal and lead_name_similarity >= 0.65:
+        return {"status": "accepted", "reason": "aligned_name_and_postal"}
+
+    return {"status": "rejected", "reason": "cross_entity_website_evidence"}
 
 
 def resolve_places_cache_path(cache_path: Path | str | None) -> Path:
